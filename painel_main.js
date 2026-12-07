@@ -4380,7 +4380,15 @@ $("btnTesteModelo").addEventListener("click", async () => {
     const info = el("div", "rt", C.io ? "Trecho marcado: " + fmtT(C.io.ini) + " até " + fmtT(C.io.fim) + "  (" + (C.io.fim - C.io.ini).toFixed(1).replace(".", ",") + " s)" : "Na timeline: cursor no começo e tecla I; cursor no fim e tecla O. Depois clique em Ler IN/OUT.");
     info.style.fontSize = "12px"; info.style.marginBottom = "4px"; t1.appendChild(info);
     const lin1 = el("div"); lin1.style.display = "flex";
-    const bLer = miniBtn("Ler IN/OUT", () => semPressa(async () => { await lerInOutC(true); desenharC(); }));
+    const bLer = miniBtn("Ler IN/OUT", async () => {
+      let r = null, erro = "";
+      try { r = await lerInOutC(false); } catch (e) { erro = (e && e.message) ? e.message : String(e); }
+      desenharC();
+      const nome = C.ioLido ? "\"" + C.ioLido.nome + "\"" : "ativa";
+      if (erro) msgC("Não consegui ler o IN/OUT: " + erro, true);
+      else if (!r) msgC("Não achei IN/OUT na sequência " + nome + " (li entrada " + fmtT(C.ioLido.pin) + ", saída " + fmtT(C.ioLido.pout) + "). Clique na timeline dessa sequência, marque I e O e leia de novo.", true);
+      else msgC("Li o trecho da sequência " + nome + ".");
+    });
     bLer.style.marginRight = "6px"; lin1.appendChild(bLer);
     lin1.appendChild(miniBtn("✍ Escrever o que foi dito", () => semPressa(escreverFalaC), "verde"));
     t1.appendChild(lin1);
@@ -4495,6 +4503,7 @@ $("btnTesteModelo").addEventListener("click", async () => {
   }
   async function lerInOutC(avisar) {
     const r = await seqEInOut();
+    C.ioLido = { nome: r.seq.name || "", pin: r.ini || 0, pout: r.fim || 0 };
     if (!(r.fim > r.ini + 0.3)) {
       C.io = null;
       if (avisar) msgC("Marque o trecho na timeline: cursor no começo e tecla I, cursor no fim e tecla O. Depois clique em Ler IN/OUT.", true);
