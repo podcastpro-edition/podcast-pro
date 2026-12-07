@@ -5029,7 +5029,6 @@ async function montarNaSequenciaInterno(opcoes = {}) {
     const q = (t) => Math.round(t * fps) / fps;
     const tick = async (t) => ppro.TickTime.createWithSeconds(q(t));
     const umQuadro = 1 / fps;
-
     // ---- trecho: In/Out marcados, ou os clipes selecionados, ou a sequência toda
     etapa = "ver o trecho";
     let A0 = 0, B0 = await sec(() => origem.getEndTime());
@@ -5158,8 +5157,9 @@ async function montarNaSequenciaInterno(opcoes = {}) {
           etapa = "cortar " + cam + " em " + fmt(T);
           if (feitos % 3 === 1) mostrar("Cortando as câmeras na cópia: " + feitos + " de " + totalCortes + " cortes\nNão mexa no Premiere.");
           // o Premiere invalida a referência de um clipe depois que ele muda: busca de novo a cada passo
-          const acharX = async () => { const tr = await trilhaCopia(cam); for (const it of await tr.getTrackItems(1, false)) { const a = await sec(() => it.getStartTime()), b = await sec(() => it.getEndTime()); if (a <= T - umQuadro / 2 && b >= T + umQuadro / 2 && a < fimSeq) return { it, a }; } return null; };
-          const acharLonge = async () => { const tr = await trilhaCopia(cam); for (const it of await tr.getTrackItems(1, false)) { const a = await sec(() => it.getStartTime()); if (a > fimSeq + 1) return { it, a }; } return null; };
+          // o Premiere às vezes devolve um item nulo logo depois de uma edição: ignora
+          const acharX = async () => { const tr = await trilhaCopia(cam); for (const it of (await tr.getTrackItems(1, false)).filter(Boolean)) { const a = await sec(() => it.getStartTime()), b = await sec(() => it.getEndTime()); if (a <= T - umQuadro / 2 && b >= T + umQuadro / 2 && a < fimSeq) return { it, a }; } return null; };
+          const acharLonge = async () => { const tr = await trilhaCopia(cam); for (const it of (await tr.getTrackItems(1, false)).filter(Boolean)) { const a = await sec(() => it.getStartTime()); if (a > fimSeq + 1) return { it, a }; } return null; };
           etapa = "cortar " + cam + " em " + fmt(T) + " (achar o clipe)";
           const x0 = await acharX();
           if (!x0) { avisos.push(cam + ": não achei o clipe em " + fmt(T)); continue; }
@@ -5199,7 +5199,7 @@ async function montarNaSequenciaInterno(opcoes = {}) {
     for (const cam of camerasOrdem) {
       const tr = await trilhaCopia(cam);
       const pares = [];
-      for (const it of await tr.getTrackItems(1, false)) {
+      for (const it of (await tr.getTrackItems(1, false)).filter(Boolean)) {
         const s = await sec(() => it.getStartTime()), e = await sec(() => it.getEndTime());
         if (e <= A0 + umQuadro / 2 || s >= B0 - umQuadro / 2 || s > fimSeq) continue;
         const ativo = cameraEm((s + e) / 2) === cam;
@@ -5221,7 +5221,8 @@ async function montarNaSequenciaInterno(opcoes = {}) {
     await dormir(300);
     const pronta = (await projeto.getSequences()).find((sq) => String(sq.guid) === guidNova) || nova;
     copiaFeita = null;
-    try { await projeto.setActiveSequence(pronta); } catch (e) { try { await projeto.openSequence(pronta); } catch (x) { /* fica onde está */ } }
+    try { await projeto.openSequence(pronta); } catch (e) { /* segue */ } // setActiveSequence sozinho não abre a aba
+    try { await projeto.setActiveSequence(pronta); } catch (e) { /* fica onde está */ }
 
     mostrar("Pronto: sequência \"" + nomeNovo + "\" criada como cópia da sua (mesmo tamanho, seus trechos, seu áudio e seus efeitos).\n" +
       trocas + " trocas de câmera (" + trechoTxt + "), " + totalCortes + " cortes nos clipes, " + ligados + " pedaços ligados e " + desligados + " desligados (nada foi apagado: reative com Shift+E).\n" +
