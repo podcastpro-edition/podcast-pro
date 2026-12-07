@@ -4387,7 +4387,7 @@ $("btnTesteModelo").addEventListener("click", async () => {
       const nome = C.ioLido ? "\"" + C.ioLido.nome + "\"" : "ativa";
       if (erro) msgC("Não consegui ler o IN/OUT: " + erro, true);
       else if (!r) msgC("Não achei IN/OUT na sequência " + nome + " (li entrada " + fmtT(C.ioLido.pin) + ", saída " + fmtT(C.ioLido.pout) + "). Clique na timeline dessa sequência, marque I e O e leia de novo.", true);
-      else msgC("Li o trecho da sequência " + nome + ".");
+      else await semPressa(escreverFalaC); // leu o trecho: já troca a frase pelo que foi dito nele
     });
     bLer.style.marginRight = "6px"; lin1.appendChild(bLer);
     lin1.appendChild(miniBtn("✍ Escrever o que foi dito", () => semPressa(escreverFalaC), "verde"));
