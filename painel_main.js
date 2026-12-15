@@ -4946,27 +4946,18 @@ function ecadTempo(seg) {
   const s = Math.floor(seg + 0.001); // trunca segundos, como no ECAD manual (folga p/ erro de frame)
   return Math.floor(s / 60) + "'" + String(s % 60).padStart(2, "0") + '"';
 }
-// usos: [{nome, inicio, fim}] em segundos. Tempo = trechos somados, mas o que se sobrepõe na timeline
-// (estéreo em duas trilhas E/D, ou a mesma trilha empilhada) conta uma vez só; ordem = 1ª entrada.
+// usos: [{nome, inicio, fim}] em segundos. Uma linha por entrada da trilha na timeline, em ordem;
+// clipes emendados ou sobrepostos da mesma trilha (cortes, estéreo em duas faixas E/D) são uma entrada só.
 function ecadMontar(usos) {
-  const mapa = {}, lista = [];
-  for (const u of usos) {
+  const ultima = {}, lista = [];
+  for (const u of usos.slice().sort((a, b) => a.inicio - b.inicio)) {
     const m = u.nome.match(/[A-Z]{2}[A-Z0-9]{3}\d{7}/);
     if (!m) continue;
-    let t = mapa[u.nome];
-    if (!t) { t = mapa[u.nome] = { nome: u.nome, codigo: m[0], inicio: u.inicio, trechos: [] }; lista.push(t); }
-    t.trechos.push([u.inicio, u.fim]);
-    t.inicio = Math.min(t.inicio, u.inicio);
+    const t = ultima[u.nome];
+    if (t && u.inicio <= t.fim + 0.02) t.fim = Math.max(t.fim, u.fim); // 0,02 s: menos de 1 frame, só arredondamento
+    else lista.push(ultima[u.nome] = { nome: u.nome, codigo: m[0], inicio: u.inicio, fim: u.fim });
   }
-  for (const t of lista) {
-    t.dur = 0;
-    let fimAte = -Infinity;
-    for (const [a, b] of t.trechos.sort((x, y) => x[0] - y[0])) {
-      if (b > fimAte) { t.dur += b - Math.max(a, fimAte); fimAte = b; }
-    }
-  }
-  lista.sort((a, b) => a.inicio - b.inicio);
-  return lista.map((t, i) => "TRL" + (i + 1) + "_" + t.codigo + "_" + ecadTempo(t.dur) + " - " + t.nome).join("\r\n\r\n");
+  return lista.map((t, i) => "TRL" + (i + 1) + "_" + t.codigo + "_" + ecadTempo(t.fim - t.inicio) + " - " + t.nome).join("\r\n\r\n");
 }
 (function () {
   const seqAtiva = async () => (await (await require("premierepro").Project.getActiveProject()).getActiveSequence());
