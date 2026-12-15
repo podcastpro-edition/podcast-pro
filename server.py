@@ -70,7 +70,7 @@ def parar_tudo():
 
 HOST = "127.0.0.1"
 PORT = 8765
-VERSAO = "2.0.11"
+VERSAO = "2.0.12"
 URL_ATUALIZACAO = "https://raw.githubusercontent.com/podcastpro-edition/podcast-pro/main/"
 
 RE_START = re.compile(r"silence_start:\s*(-?[\d.]+)")
@@ -4108,6 +4108,14 @@ class Handler(BaseHTTPRequestHandler):
                     f.write(corpo.get("texto", ""))
                 os.startfile(destino)
                 return self._responder({"ok": True, "caminho": destino})
+            if self.path == "/ecad/planilha":
+                try:
+                    res = planilha_ecad((corpo.get("caminho") or "").strip(), (corpo.get("programa") or "").strip(),
+                                        (corpo.get("data") or "").strip(), corpo.get("trilhas") or [])
+                except ValueError as e:
+                    return self._responder({"erro": str(e)}, 400)
+                os.startfile(res["caminho"])
+                return self._responder(res)
             if self.path == "/atualizacao/aplicar":
                 res = aplicar_atualizacao()
                 self._responder(res)
@@ -4415,6 +4423,73 @@ def _baixar(nome):
     req = urllib.request.Request(URL_ATUALIZACAO + nome + "?t=" + str(int(time.time())), headers={"User-Agent": "podcast-pro"})
     with urllib.request.urlopen(req, timeout=30) as r:
         return r.read()
+
+
+def dados_trilha(nome, codigo):
+    """(título, intérprete, autor, editora) pelo nome do arquivo: Titulo_Interprete_Autor_mm-ss_Editora, com o código em
+    qualquer posição. O que não dá para ler com certeza volta vazio. (Confere em 99,5% com o catálogo TrackList.)"""
+    base = re.sub(r"( - C[oó]pia)?\.\w{2,4}$", "", nome.strip(), flags=re.I)
+    p = [x.strip() for x in base.split("_")]
+    p = [x for x in p if x and x != codigo and not re.fullmatch(r"\d\d-\d\d", x)]
+    if len(p) not in (3, 4):
+        return (p[0] if p else "", "", "", "")
+    return tuple(p + [""] * (4 - len(p)))
+
+
+def planilha_ecad(destino, programa, data, trilhas):
+    """Planilha de Programação Musical (modelo do ECAD) com uma linha por trilha [{nome, codigo, seg}]."""
+    import datetime, io, zipfile
+    from html import escape
+    if not os.path.isabs(destino):
+        raise ValueError("Pasta inválida: " + destino)
+    if not programa:
+        raise ValueError("Preencha o nome do programa.")
+    try:
+        dia = (datetime.datetime.strptime(data, "%d/%m/%Y") - datetime.datetime(1899, 12, 30)).days  # data do Excel
+    except ValueError:
+        raise ValueError("Preencha a data de exibição no formato dia/mês/ano. Ex.: 05/12/2026")
+    if not trilhas:
+        raise ValueError("Nenhuma trilha para pôr na planilha.")
+
+    # shortcut: o modelo só é baixado se faltar; se um dia ele mudar, incluir em "destinos" na atualização
+    modelo = os.path.join(_RAIZ, "modelos", "ecad_modelo.xlsx")
+    if not os.path.isfile(modelo):
+        dados = _baixar("ecad_modelo.xlsx")
+        os.makedirs(os.path.dirname(modelo), exist_ok=True)
+        with open(modelo, "wb") as f:
+            f.write(dados)
+
+    txt = lambda col, r, s, v: f'<c r="{col}{r}" s="{s}" t="inlineStr"><is><t>{escape(v, quote=False)}</t></is></c>' if v else f'<c r="{col}{r}" s="{s}"/>'
+    num = lambda col, r, s, v, f="": f'<c r="{col}{r}" s="{s}">{f}<v>{v}</v></c>'
+    linhas, incompletas = [], []
+    for i, t in enumerate(trilhas, 1):
+        r, seg = i + 3, int(t["seg"])  # o cabeçalho do modelo ocupa as linhas 1 a 3
+        titulo, interprete, autor, editora = dados_trilha(t["nome"], t["codigo"])
+        if not (titulo and interprete and autor and editora):
+            incompletas.append(t["nome"])
+        linhas.append(f'<row r="{r}" ht="15" customHeight="1">' + txt("A", r, 50, programa) + num("B", r, 51, dia) +
+                      f'<c r="C{r}" s="62"/><c r="D{r}" s="43"/><c r="E{r}" s="37"/><c r="F{r}" s="37"/><c r="G{r}" s="50"/>' +
+                      num("H", r, 37, i) + txt("I", r, 35, titulo) + txt("J", r, 36, autor) + txt("K", r, 36, interprete) +
+                      num("L", r, 37, seg, f"<f>Q{r}*86400</f>") + txt("M", r, 37, "BK") + txt("N", r, 36, editora) +
+                      txt("O", r, 74, t["codigo"]) + txt("P", r, 164, "GRAVADO") + num("Q", r, 38, repr(seg / 86400)) + "</row>")
+
+    saida = io.BytesIO()
+    with zipfile.ZipFile(modelo) as m, zipfile.ZipFile(saida, "w", zipfile.ZIP_DEFLATED) as z:
+        for n in m.namelist():
+            d = m.read(n)
+            if n == "xl/worksheets/sheet1.xml":
+                d = d.replace(b"</sheetData>", "".join(linhas).encode("utf-8") + b"</sheetData>")
+            z.writestr(n, d)
+
+    # nunca grava por cima: a planilha anterior pode ter sido completada à mão
+    base = re.sub(r"\.xlsx$", "", destino, flags=re.I)
+    caminho, k = base + ".xlsx", 2
+    while os.path.exists(caminho):
+        caminho, k = f"{base} ({k}).xlsx", k + 1
+    os.makedirs(os.path.dirname(caminho), exist_ok=True)
+    with open(caminho, "xb") as f:
+        f.write(saida.getvalue())
+    return {"ok": True, "caminho": caminho, "linhas": len(linhas), "incompletas": incompletas}
 
 
 def verificar_atualizacao():

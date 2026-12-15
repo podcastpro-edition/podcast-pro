@@ -4942,13 +4942,12 @@ if ($("btnCapitulos")) $("btnCapitulos").addEventListener("click", () => semPres
 }));
 
 // --- ECAD: trilhas (arquivos com código ISRC, ex. BRPJ71902978) da sequência ativa ---
-function ecadTempo(seg) {
-  const s = Math.floor(seg + 0.001); // trunca segundos, como no ECAD manual (folga p/ erro de frame)
+function ecadTempo(s) {
   return Math.floor(s / 60) + "'" + String(s % 60).padStart(2, "0") + '"';
 }
 // usos: [{nome, inicio, fim}] em segundos. Uma linha por entrada da trilha na timeline, em ordem;
 // clipes emendados ou sobrepostos da mesma trilha (cortes, estéreo em duas faixas E/D) são uma entrada só.
-function ecadMontar(usos) {
+function ecadEntradas(usos) {
   const ultima = {}, lista = [];
   for (const u of usos.slice().sort((a, b) => a.inicio - b.inicio)) {
     const m = u.nome.match(/[A-Z]{2}[A-Z0-9]{3}\d{7}/);
@@ -4957,14 +4956,32 @@ function ecadMontar(usos) {
     if (t && u.inicio <= t.fim + 0.02) t.fim = Math.max(t.fim, u.fim); // 0,02 s: menos de 1 frame, só arredondamento
     else lista.push(ultima[u.nome] = { nome: u.nome, codigo: m[0], inicio: u.inicio, fim: u.fim });
   }
-  return lista.map((t, i) => "TRL" + (i + 1) + "_" + t.codigo + "_" + ecadTempo(t.fim - t.inicio) + " - " + t.nome).join("\r\n\r\n");
+  // trunca os segundos, como no ECAD manual (folga p/ erro de frame)
+  return lista.map((t) => ({ nome: t.nome, codigo: t.codigo, seg: Math.floor(t.fim - t.inicio + 0.001) }));
+}
+function ecadMontar(usos) {
+  return ecadEntradas(usos).map((t, i) => "TRL" + (i + 1) + "_" + t.codigo + "_" + ecadTempo(t.seg) + " - " + t.nome).join("\r\n\r\n");
 }
 (function () {
   const seqAtiva = async () => (await (await require("premierepro").Project.getActiveProject()).getActiveSequence());
   const aba = $("abaEcad");
+  let seqDaData = null;
   if (aba) aba.addEventListener("click", async () => {
-    try { const s = await seqAtiva(); if (s) $("ecadNome").value = s.name; } catch (e) { /* sem sequência */ }
+    try {
+      const s = await seqAtiva();
+      if (!s) return;
+      $("ecadNome").value = s.name;
+      if (s.name === seqDaData) return; // mesma sequência: mantém a data que a pessoa digitou
+      seqDaData = s.name;
+      const d = s.name.match(/(20\d\d)(\d\d)(\d\d)/); // "VT PALESTRA 20261205" -> 05/12/2026
+      $("ecadData").value = d ? d[3] + "/" + d[2] + "/" + d[1] : "";
+    } catch (e) { /* sem sequência */ }
   });
+  const programa = $("ecadPrograma");
+  if (programa) {
+    programa.value = lerGuardado("pp_ecadPrograma") || "";
+    programa.addEventListener("input", () => guardar("pp_ecadPrograma", programa.value));
+  }
   const bp = $("btnEcadPasta");
   if (bp) bp.addEventListener("click", async () => {
     try {
@@ -4972,8 +4989,10 @@ function ecadMontar(usos) {
       if (pasta) $("ecadPasta").value = pasta.nativePath;
     } catch (e) { mostrar("Não consegui abrir o seletor de pastas: " + (e && e.message ? e.message : e), true); }
   });
-  const bg = $("btnEcad");
-  if (bg) bg.addEventListener("click", async () => {
+  // lê as trilhas da sequência ativa e chama gerar(usos, caminho sem extensão, sequência)
+  const aoClicar = (id, gerar) => {
+    const botao = $(id);
+    if (botao) botao.addEventListener("click", async () => {
     try {
       const ppro = require("premierepro");
       const seq = await seqAtiva();
@@ -4994,15 +5013,26 @@ function ecadMontar(usos) {
           usos.push({ nome, inicio: (await it.getStartTime()).seconds, fim: (await it.getEndTime()).seconds });
         }
       }
-      const texto = ecadMontar(usos);
-      if (!texto) return mostrar("Nenhuma trilha com código (ex.: BRPJ...) nas faixas de áudio ativas.", true);
+      if (!ecadEntradas(usos).length) return mostrar("Nenhuma trilha com código (ex.: BRPJ...) nas faixas de áudio ativas.", true);
       const nome = ($("ecadNome").value.trim() || seq.name).replace(/[\\/:*?"<>|]/g, "_");
       const pasta = $("ecadPasta").value.trim().replace(/[\\/]+$/, "");
-      const r = await chamar("/ecad/salvar", { caminho: pasta + "\\" + nome + ".txt", texto });
-      mostrar("ECAD salvo em:\n" + r.caminho + "\n\n" + texto);
+      await gerar(usos, pasta + "\\" + nome, seq);
     } catch (e) {
       mostrar("Erro no ECAD:\n" + (e && e.message ? e.message : e), true);
     }
+    });
+  };
+  aoClicar("btnEcad", async (usos, caminho) => {
+    const texto = ecadMontar(usos);
+    const r = await chamar("/ecad/salvar", { caminho: caminho + ".txt", texto });
+    mostrar("ECAD salvo em:\n" + r.caminho + "\n\n" + texto);
+  });
+  aoClicar("btnEcadPlanilha", async (usos, caminho, seq) => {
+    const data = $("ecadData").value;
+    const r = await chamar("/ecad/planilha", { caminho: caminho + ".xlsx", programa: programa.value, data, trilhas: ecadEntradas(usos) });
+    mostrar("Planilha salva em:\n" + r.caminho + "\n\nSequência: " + seq.name + "\nPrograma: " + programa.value + "\nExibição: " + data +
+      "\nTrilhas: " + r.linhas +
+      (r.incompletas.length ? "\n\nComplete à mão (o nome do arquivo não traz todos os dados):\n- " + r.incompletas.join("\n- ") : ""));
   });
 })();
 
