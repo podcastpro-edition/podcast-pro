@@ -107,6 +107,10 @@
     .ed-card .rt { font-size: 14px; color: #d8d8e4; margin: 4px 0 0; }
     .ed-lin { display: flex; flex-direction: row; align-items: center; margin: 0; min-height: 32px; }
     .ed-lin .rt { flex: 1; font-size: 14px; color: #d8d8e4; margin: 0; }
+    .ecad-lin { display: flex; flex-direction: row; align-items: center; min-height: 26px; cursor: pointer; }
+    .ecad-lin .rt { flex: 1; margin: 0; font-size: 13px; word-break: break-word; }
+    .ecad-marca { flex: 0 0 auto; width: 18px; height: 18px; margin-right: 8px; border: 1px solid #77778a; border-radius: 4px; text-align: center; line-height: 18px; font-weight: 700; color: #ffffff; }
+    .ecad-marca.sim { background-color: #ff6a2b; border-color: #ff6a2b; }
     .stp { display: flex; flex-direction: row; align-items: center; }
     .stp .b { width: 26px; height: 26px; border-radius: 13px; background-color: #3a3a4c; text-align: center; line-height: 26px; cursor: pointer; color: #ffffff; font-weight: 700; }
     .stp .v { width: 52px; text-align: center; font-size: 14px; color: #e6e6ee; }
@@ -514,6 +518,12 @@
     <div id="btnEcadPasta" class="mini">Escolher pasta...</div>
     <label for="ecadNome">Título do arquivo</label>
     <input id="ecadNome" type="text" placeholder="Nome da sequência ativa" />
+
+    <h2>Música sem código</h2>
+    <div class="dica">Música secular, trilha branca etc. (arquivo sem código no nome) só entra no ECAD se você marcar aqui.</div>
+    <div id="btnEcadSem" class="mini">Procurar áudios sem código</div>
+    <div id="ecadSem"></div>
+
     <div id="btnEcad" class="cartao"><div class="ico">🎵</div><div class="tx"><div class="t1">GERAR ECAD</div><div class="t2">Salva o .txt e abre</div></div></div>
 
     <h2>Planilha de Programação Musical</h2>

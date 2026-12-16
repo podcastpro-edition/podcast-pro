@@ -4947,20 +4947,34 @@ function ecadTempo(s) {
 }
 // usos: [{nome, inicio, fim}] em segundos. Uma linha por entrada da trilha na timeline, em ordem;
 // clipes emendados ou sobrepostos da mesma trilha (cortes, estéreo em duas faixas E/D) são uma entrada só.
-function ecadEntradas(usos) {
+// musicas: {nome do áudio sem código: {codigo, dados: [título, intérprete, autor, editora]}} que a pessoa marcou como música.
+function ecadEntradas(usos, musicas = {}) {
   const ultima = {}, lista = [];
   for (const u of usos.slice().sort((a, b) => a.inicio - b.inicio)) {
     const m = u.nome.match(/[A-Z]{2}[A-Z0-9]{3}\d{7}/);
-    if (!m) continue;
+    const extra = m ? { codigo: m[0] } : musicas[u.nome];
+    if (!extra) continue;
     const t = ultima[u.nome];
     if (t && u.inicio <= t.fim + 0.02) t.fim = Math.max(t.fim, u.fim); // 0,02 s: menos de 1 frame, só arredondamento
-    else lista.push(ultima[u.nome] = { nome: u.nome, codigo: m[0], inicio: u.inicio, fim: u.fim });
+    else lista.push(ultima[u.nome] = { nome: u.nome, codigo: extra.codigo, dados: extra.dados, inicio: u.inicio, fim: u.fim });
   }
   // trunca os segundos, como no ECAD manual (folga p/ erro de frame)
-  return lista.map((t) => ({ nome: t.nome, codigo: t.codigo, seg: Math.floor(t.fim - t.inicio + 0.001) }));
+  return lista.map((t) => ({ nome: t.nome, codigo: t.codigo, dados: t.dados, seg: Math.floor(t.fim - t.inicio + 0.001) }));
 }
-function ecadMontar(usos) {
-  return ecadEntradas(usos).map((t, i) => "TRL" + (i + 1) + "_" + t.codigo + "_" + ecadTempo(t.seg) + " - " + t.nome).join("\r\n\r\n");
+// [{nome, vezes, seg}] dos áudios sem código, na ordem em que aparecem
+function ecadSemCodigo(usos) {
+  const todos = {}, soma = {};
+  for (const u of usos) if (u.nome) todos[u.nome] = { codigo: "" };
+  for (const t of ecadEntradas(usos, todos)) {
+    if (t.codigo) continue;
+    const s = soma[t.nome] || (soma[t.nome] = { nome: t.nome, vezes: 0, seg: 0 });
+    s.vezes++;
+    s.seg += t.seg;
+  }
+  return Object.values(soma);
+}
+function ecadMontar(usos, musicas) {
+  return ecadEntradas(usos, musicas).map((t, i) => "TRL" + (i + 1) + "_" + (t.codigo || "SEM ISRC") + "_" + ecadTempo(t.seg) + " - " + t.nome).join("\r\n\r\n");
 }
 (function () {
   const seqAtiva = async () => (await (await require("premierepro").Project.getActiveProject()).getActiveSequence());
@@ -4989,14 +5003,8 @@ function ecadMontar(usos) {
       if (pasta) $("ecadPasta").value = pasta.nativePath;
     } catch (e) { mostrar("Não consegui abrir o seletor de pastas: " + (e && e.message ? e.message : e), true); }
   });
-  // lê as trilhas da sequência ativa e chama gerar(usos, caminho sem extensão, sequência)
-  const aoClicar = (id, gerar) => {
-    const botao = $(id);
-    if (botao) botao.addEventListener("click", async () => {
-    try {
+  const lerUsos = async (seq) => {
       const ppro = require("premierepro");
-      const seq = await seqAtiva();
-      if (!seq) return mostrar("Abra uma sequência primeiro.", true);
       const usos = [];
       const nA = await seq.getAudioTrackCount();
       for (let i = 0; i < nA; i++) {
@@ -5013,26 +5021,103 @@ function ecadMontar(usos) {
           usos.push({ nome, inicio: (await it.getStartTime()).seconds, fim: (await it.getEndTime()).seconds });
         }
       }
-      if (!ecadEntradas(usos).length) return mostrar("Nenhuma trilha com código (ex.: BRPJ...) nas faixas de áudio ativas.", true);
+      return usos;
+  };
+
+  // áudios sem código: {nome: {marcada, titulo, autor, interprete, editora, isrc}}; vale enquanto o painel estiver aberto
+  const semCodigo = {};
+  const CAMPOS = [["titulo", "Título"], ["autor", "Autor"], ["interprete", "Intérprete"], ["editora", "Editora"], ["isrc", "ISRC (se tiver)"]];
+  const novo = (pai, classe, texto) => {
+    const d = document.createElement("div");
+    d.className = classe;
+    if (texto) d.textContent = texto;
+    pai.appendChild(d);
+    return d;
+  };
+  const listarSemCodigo = (lista) => {
+    const caixa = $("ecadSem");
+    caixa.innerHTML = "";
+    for (const a of lista) {
+      const s = semCodigo[a.nome] || (semCodigo[a.nome] = { marcada: false, titulo: a.nome.replace(/\.\w{2,4}$/, ""), autor: "", interprete: "", editora: "", isrc: "" });
+      const cartao = novo(caixa, "ed-card");
+      const linha = novo(cartao, "ecad-lin");
+      const marca = novo(linha, "ecad-marca");
+      novo(linha, "rt", a.nome + "  ·  " + a.vezes + (a.vezes === 1 ? " entrada" : " entradas") + "  ·  " + ecadTempo(a.seg));
+      const campos = novo(cartao, "");
+      for (const [chave, rotulo] of CAMPOS) {
+        novo(campos, "dica", rotulo);
+        const i = document.createElement("input");
+        i.type = "text";
+        i.value = s[chave];
+        i.addEventListener("input", () => { s[chave] = i.value; });
+        campos.appendChild(i);
+      }
+      const pintar = () => {
+        marca.textContent = s.marcada ? "✓" : "";
+        marca.className = "ecad-marca" + (s.marcada ? " sim" : "");
+        campos.style.display = s.marcada ? "block" : "none";
+      };
+      linha.addEventListener("click", () => { s.marcada = !s.marcada; pintar(); });
+      pintar();
+    }
+  };
+  // as marcadas, conferidas, no formato de ecadEntradas
+  const musicasMarcadas = (lista) => {
+    const musicas = {};
+    for (const { nome } of lista) {
+      const s = semCodigo[nome];
+      if (!s || !s.marcada) continue;
+      const isrc = s.isrc.replace(/[\s.-]/g, "").toUpperCase(); // aceita BR-HRG-13-00001
+      if (!s.titulo.trim()) throw new Error("Preencha o título da música:\n" + nome);
+      if (isrc && !/^[A-Z]{2}[A-Z0-9]{3}\d{7}$/.test(isrc)) throw new Error("O ISRC tem 12 caracteres, como BRPJ71802413. Se não tiver, deixe em branco:\n" + nome);
+      musicas[nome] = { codigo: isrc, dados: [s.titulo, s.interprete, s.autor, s.editora].map((x) => x.trim()) };
+    }
+    return musicas;
+  };
+  const bs = $("btnEcadSem");
+  if (bs) bs.addEventListener("click", async () => {
+    try {
+      const seq = await seqAtiva();
+      if (!seq) return mostrar("Abra uma sequência primeiro.", true);
+      const lista = ecadSemCodigo(await lerUsos(seq));
+      listarSemCodigo(lista);
+      mostrar(lista.length ? "Áudios sem código: " + lista.length + ". Marque só o que é música e preencha os dados." : "Todos os áudios das faixas ativas têm código.");
+    } catch (e) {
+      mostrar("Erro no ECAD:\n" + (e && e.message ? e.message : e), true);
+    }
+  });
+
+  // lê as trilhas da sequência ativa e chama gerar(usos, caminho sem extensão, sequência, músicas marcadas, aviso)
+  const aoClicar = (id, gerar) => {
+    const botao = $(id);
+    if (botao) botao.addEventListener("click", async () => {
+    try {
+      const seq = await seqAtiva();
+      if (!seq) return mostrar("Abra uma sequência primeiro.", true);
+      const usos = await lerUsos(seq);
+      const sem = ecadSemCodigo(usos), musicas = musicasMarcadas(sem);
+      const novos = sem.filter((a) => !semCodigo[a.nome]).length; // ainda não mostrados na lista
+      const aviso = novos ? "\n\nATENÇÃO: áudios sem código que ficaram de fora: " + novos + ". Clique em \"Procurar áudios sem código\" e veja se algum é música." : "";
+      if (!ecadEntradas(usos, musicas).length) return mostrar("Nenhuma trilha com código (ex.: BRPJ...) nas faixas de áudio ativas." + aviso, true);
       const nome = ($("ecadNome").value.trim() || seq.name).replace(/[\\/:*?"<>|]/g, "_");
       const pasta = $("ecadPasta").value.trim().replace(/[\\/]+$/, "");
-      await gerar(usos, pasta + "\\" + nome, seq);
+      await gerar(usos, pasta + "\\" + nome, seq, musicas, aviso);
     } catch (e) {
       mostrar("Erro no ECAD:\n" + (e && e.message ? e.message : e), true);
     }
     });
   };
-  aoClicar("btnEcad", async (usos, caminho) => {
-    const texto = ecadMontar(usos);
+  aoClicar("btnEcad", async (usos, caminho, seq, musicas, aviso) => {
+    const texto = ecadMontar(usos, musicas);
     const r = await chamar("/ecad/salvar", { caminho: caminho + ".txt", texto });
-    mostrar("ECAD salvo em:\n" + r.caminho + "\n\n" + texto);
+    mostrar("ECAD salvo em:\n" + r.caminho + aviso + "\n\n" + texto);
   });
-  aoClicar("btnEcadPlanilha", async (usos, caminho, seq) => {
+  aoClicar("btnEcadPlanilha", async (usos, caminho, seq, musicas, aviso) => {
     const data = $("ecadData").value;
-    const r = await chamar("/ecad/planilha", { caminho: caminho + ".xlsx", programa: programa.value, data, trilhas: ecadEntradas(usos) });
+    const r = await chamar("/ecad/planilha", { caminho: caminho + ".xlsx", programa: programa.value, data, trilhas: ecadEntradas(usos, musicas) });
     mostrar("Planilha salva em:\n" + r.caminho + "\n\nSequência: " + seq.name + "\nPrograma: " + programa.value + "\nExibição: " + data +
-      "\nTrilhas: " + r.linhas +
-      (r.incompletas.length ? "\n\nComplete à mão (o nome do arquivo não traz todos os dados):\n- " + r.incompletas.join("\n- ") : ""));
+      "\nTrilhas: " + r.linhas + aviso +
+      (r.incompletas.length ? "\n\nComplete à mão (faltam dados da música):\n- " + r.incompletas.join("\n- ") : ""));
   });
 })();
 

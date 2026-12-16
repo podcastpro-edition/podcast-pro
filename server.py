@@ -70,7 +70,7 @@ def parar_tudo():
 
 HOST = "127.0.0.1"
 PORT = 8765
-VERSAO = "2.0.12"
+VERSAO = "2.0.13"
 URL_ATUALIZACAO = "https://raw.githubusercontent.com/podcastpro-edition/podcast-pro/main/"
 
 RE_START = re.compile(r"silence_start:\s*(-?[\d.]+)")
@@ -4437,7 +4437,8 @@ def dados_trilha(nome, codigo):
 
 
 def planilha_ecad(destino, programa, data, trilhas):
-    """Planilha de Programação Musical (modelo do ECAD) com uma linha por trilha [{nome, codigo, seg}]."""
+    """Planilha de Programação Musical (modelo do ECAD) com uma linha por trilha [{nome, codigo, seg}].
+    Música sem código ISRC traz também dados = (título, intérprete, autor, editora), digitados pela pessoa."""
     import datetime, io, zipfile
     from html import escape
     if not os.path.isabs(destino):
@@ -4464,7 +4465,7 @@ def planilha_ecad(destino, programa, data, trilhas):
     linhas, incompletas = [], []
     for i, t in enumerate(trilhas, 1):
         r, seg = i + 3, int(t["seg"])  # o cabeçalho do modelo ocupa as linhas 1 a 3
-        titulo, interprete, autor, editora = dados_trilha(t["nome"], t["codigo"])
+        titulo, interprete, autor, editora = t.get("dados") or dados_trilha(t["nome"], t["codigo"])
         if not (titulo and interprete and autor and editora):
             incompletas.append(t["nome"])
         linhas.append(f'<row r="{r}" ht="15" customHeight="1">' + txt("A", r, 50, programa) + num("B", r, 51, dia) +
