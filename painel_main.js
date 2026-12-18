@@ -4947,7 +4947,8 @@ function ecadTempo(s) {
 }
 // usos: [{nome, inicio, fim}] em segundos. Uma linha por entrada da trilha na timeline, em ordem;
 // clipes emendados ou sobrepostos da mesma trilha (cortes, estéreo em duas faixas E/D) são uma entrada só.
-// musicas: {nome do áudio sem código: {codigo, dados: [título, intérprete, autor, editora]}} que a pessoa marcou como música.
+// musicas: {nome do áudio sem código: {codigo, dados: [título, intérprete, autor, editora], classe, tempos}} que a pessoa marcou como música;
+// tempos: segundos digitados para cada entrada, na ordem.
 function ecadEntradas(usos, musicas = {}) {
   const ultima = {}, lista = [];
   for (const u of usos.slice().sort((a, b) => a.inicio - b.inicio)) {
@@ -4956,22 +4957,42 @@ function ecadEntradas(usos, musicas = {}) {
     if (!extra) continue;
     const t = ultima[u.nome];
     if (t && u.inicio <= t.fim + 0.02) t.fim = Math.max(t.fim, u.fim); // 0,02 s: menos de 1 frame, só arredondamento
-    else lista.push(ultima[u.nome] = { nome: u.nome, codigo: extra.codigo, dados: extra.dados, inicio: u.inicio, fim: u.fim });
+    else lista.push(ultima[u.nome] = { nome: u.nome, codigo: extra.codigo, dados: extra.dados, classe: extra.classe, tempos: extra.tempos, inicio: u.inicio, fim: u.fim });
   }
   // trunca os segundos, como no ECAD manual (folga p/ erro de frame)
-  return lista.map((t) => ({ nome: t.nome, codigo: t.codigo, dados: t.dados, seg: Math.floor(t.fim - t.inicio + 0.001) }));
+  const vezes = {};
+  return lista.map((t) => {
+    const k = vezes[t.nome] = (vezes[t.nome] || 0) + 1;
+    const seg = (t.tempos && t.tempos[k - 1]) || Math.floor(t.fim - t.inicio + 0.001);
+    return { nome: t.nome, codigo: t.codigo, dados: t.dados, classe: t.classe, seg };
+  });
 }
-// [{nome, vezes, seg}] dos áudios sem código, na ordem em que aparecem
+// [{nome, vezes, seg, segs}] dos áudios sem código, na ordem em que aparecem; segs: o tempo de cada entrada
 function ecadSemCodigo(usos) {
   const todos = {}, soma = {};
   for (const u of usos) if (u.nome) todos[u.nome] = { codigo: "" };
   for (const t of ecadEntradas(usos, todos)) {
     if (t.codigo) continue;
-    const s = soma[t.nome] || (soma[t.nome] = { nome: t.nome, vezes: 0, seg: 0 });
+    const s = soma[t.nome] || (soma[t.nome] = { nome: t.nome, vezes: 0, seg: 0, segs: [] });
     s.vezes++;
     s.seg += t.seg;
+    s.segs.push(t.seg);
   }
   return Object.values(soma);
+}
+// "0:03, 0:04" -> [3, 4]; um só vale para todas as n entradas; null se não der para ler ou a conta não bater
+function ecadLerTempos(texto, n) {
+  let tempos = String(texto).split(",").map((x) => {
+    const m = x.trim().match(/^(?:(\d{1,3})\s*[:'.]\s*)?([0-5]?\d)\s*"?$/);
+    return m ? (+(m[1] || 0)) * 60 + (+m[2]) || null : null;
+  });
+  if (tempos.length === 1) tempos = Array(n).fill(tempos[0]);
+  return tempos.length === n && tempos.every((x) => x) ? tempos : null;
+}
+// põe os dois pontos enquanto a pessoa digita: "1200" -> "12:00"
+function ecadMascaraHora(texto) {
+  const d = String(texto).replace(/^(\d)[:hH]/, "0$1:").replace(/\D/g, "").slice(0, 4);
+  return d.slice(0, 2) + (d.length >= 2 ? ":" : "") + d.slice(2);
 }
 function ecadMontar(usos, musicas) {
   return ecadEntradas(usos, musicas).map((t, i) => "TRL" + (i + 1) + "_" + (t.codigo || "SEM ISRC") + "_" + ecadTempo(t.seg) + " - " + t.nome).join("\r\n\r\n");
@@ -4985,8 +5006,9 @@ function ecadMontar(usos, musicas) {
       const s = await seqAtiva();
       if (!s) return;
       $("ecadNome").value = s.name;
-      if (s.name === seqDaData) return; // mesma sequência: mantém a data que a pessoa digitou
+      if (s.name === seqDaData) return; // mesma sequência: mantém a data e o material que a pessoa digitou
       seqDaData = s.name;
+      $("ecadMaterial").value = s.name;
       const d = s.name.match(/(20\d\d)(\d\d)(\d\d)/); // "VT PALESTRA 20261205" -> 05/12/2026
       $("ecadData").value = d ? d[3] + "/" + d[2] + "/" + d[1] : "";
     } catch (e) { /* sem sequência */ }
@@ -4995,6 +5017,85 @@ function ecadMontar(usos, musicas) {
   if (programa) {
     programa.value = lerGuardado("pp_ecadPrograma") || "";
     programa.addEventListener("input", () => guardar("pp_ecadPrograma", programa.value));
+  }
+  // listas guardadas no painel: programas e classificações (a lista inteira, para dar para tirar até as de fábrica)
+  const lerLista = (chave, base) => {
+    let l = null;
+    try { l = JSON.parse(lerGuardado(chave)); } catch (e) { /* estragada: volta a de fábrica */ }
+    const vistos = new Set(), lista = [];
+    for (const x of Array.isArray(l) ? l : base) {
+      const n = typeof x === "string" ? x.trim() : "";
+      if (n && !vistos.has(n.toLowerCase())) { vistos.add(n.toLowerCase()); lista.push(n); }
+    }
+    return lista;
+  };
+  const opcoes = (sel, nomes, valor, primeira) => {
+    sel.innerHTML = "";
+    for (const n of (primeira ? [primeira] : []).concat(nomes, valor && !nomes.includes(valor) ? [valor] : [])) {
+      const o = document.createElement("option");
+      o.value = n === primeira ? "" : n;
+      o.textContent = n;
+      sel.appendChild(o);
+    }
+    sel.value = valor || "";
+  };
+  const CLASSES = ["BK", "Fundo Musical", "Performance", "Sobe Som"], PADRAO = "Fundo Musical";
+  const classes = () => lerLista("pp_ecadClasses", CLASSES);
+  const programas = () => lerLista("pp_ecadProgramas", []);
+  const mostrarProgramas = () => { if ($("ecadProgLista")) opcoes($("ecadProgLista"), programas(), "", "Escolher da lista..."); };
+  // todas as caixas de classificação (a geral e a de cada áudio sem código) com a lista atual
+  const mostrarClasses = () => {
+    for (const sel of document.querySelectorAll("#ecadClasse, .ecad-cl")) opcoes(sel, classes(), sel.value || PADRAO);
+  };
+  if ($("ecadClasse")) {
+    opcoes($("ecadClasse"), classes(), lerGuardado("pp_ecadClasse") || PADRAO);
+    $("ecadClasse").addEventListener("change", () => guardar("pp_ecadClasse", $("ecadClasse").value));
+    mostrarProgramas();
+    $("ecadProgLista").addEventListener("change", () => {
+      if (!$("ecadProgLista").value) return;
+      programa.value = $("ecadProgLista").value;
+      guardar("pp_ecadPrograma", programa.value);
+      mostrarProgramas();
+    });
+    $("btnProgGuardar").addEventListener("click", () => {
+      const n = programa.value.trim(), l = programas();
+      if (!n) return mostrar("Escreva o nome do programa e clique em Guardar.", true);
+      if (!l.some((x) => x.toLowerCase() === n.toLowerCase())) guardar("pp_ecadProgramas", JSON.stringify(l.concat([n])));
+      mostrarProgramas();
+      mostrar("Programa na lista: " + n);
+    });
+    $("btnProgTirar").addEventListener("click", () => {
+      const n = programa.value.trim().toLowerCase(), l = programas();
+      if (!l.some((x) => x.toLowerCase() === n)) return mostrar("Escolha na lista o programa que quer tirar e depois clique em Tirar.", true);
+      guardar("pp_ecadProgramas", JSON.stringify(l.filter((x) => x.toLowerCase() !== n)));
+      mostrar("Tirado da lista: " + programa.value.trim());
+      programa.value = "";
+      guardar("pp_ecadPrograma", "");
+      mostrarProgramas();
+    });
+    $("btnClasseMais").addEventListener("click", () => {
+      const n = $("ecadClasseNova").value.trim(), l = classes();
+      if (!n) return mostrar("Escreva a classificação nova no campo e clique em Adicionar.", true);
+      const igual = l.find((x) => x.toLowerCase() === n.toLowerCase());
+      if (!igual) guardar("pp_ecadClasses", JSON.stringify(l.concat([n])));
+      $("ecadClasseNova").value = "";
+      $("ecadClasse").value = igual || n;
+      mostrarClasses();
+      $("ecadClasse").value = igual || n;
+      guardar("pp_ecadClasse", $("ecadClasse").value);
+    });
+    $("btnClasseMenos").addEventListener("click", () => {
+      const n = $("ecadClasse").value;
+      guardar("pp_ecadClasses", JSON.stringify(classes().filter((x) => x !== n)));
+      mostrarClasses(); // as trilhas que já estão com ela continuam com ela
+      mostrar("Tirada da lista: " + n);
+    });
+    const hora = $("ecadHora");
+    let antes = "";
+    hora.addEventListener("input", () => {
+      if (hora.value.length > antes.length) hora.value = ecadMascaraHora(hora.value); // apagando, deixa como a pessoa fez
+      antes = hora.value;
+    });
   }
   const bp = $("btnEcadPasta");
   if (bp) bp.addEventListener("click", async () => {
@@ -5038,7 +5139,10 @@ function ecadMontar(usos, musicas) {
     const caixa = $("ecadSem");
     caixa.innerHTML = "";
     for (const a of lista) {
-      const s = semCodigo[a.nome] || (semCodigo[a.nome] = { marcada: false, titulo: a.nome.replace(/\.\w{2,4}$/, ""), autor: "", interprete: "", editora: "", isrc: "" });
+      const s = semCodigo[a.nome] || (semCodigo[a.nome] = { marcada: false, titulo: a.nome.replace(/\.\w{2,4}$/, ""), autor: "", interprete: "", editora: "", isrc: "", classe: PADRAO });
+      const padrao = a.segs.map((x) => Math.floor(x / 60) + ":" + String(x % 60).padStart(2, "0")).join(", ");
+      if (s.tempo === undefined || s.tempo === s.tempoPadrao) s.tempo = padrao; // não mexido: segue a timeline
+      s.tempoPadrao = padrao;
       const cartao = novo(caixa, "ed-card");
       const linha = novo(cartao, "ecad-lin");
       const marca = novo(linha, "ecad-marca");
@@ -5052,6 +5156,18 @@ function ecadMontar(usos, musicas) {
         i.addEventListener("input", () => { s[chave] = i.value; });
         campos.appendChild(i);
       }
+      novo(campos, "dica", a.vezes === 1 ? "Tempo (min:seg)" : "Tempo de cada entrada, separados por vírgula");
+      const t = document.createElement("input");
+      t.type = "text";
+      t.value = s.tempo;
+      t.addEventListener("input", () => { s.tempo = t.value; });
+      campos.appendChild(t);
+      novo(campos, "dica", "Classificação");
+      const cl = document.createElement("select");
+      cl.className = "ecad-cl";
+      campos.appendChild(cl);
+      opcoes(cl, classes(), s.classe);
+      cl.addEventListener("change", () => { s.classe = cl.value; });
       const pintar = () => {
         marca.textContent = s.marcada ? "✓" : "";
         marca.className = "ecad-marca" + (s.marcada ? " sim" : "");
@@ -5064,13 +5180,17 @@ function ecadMontar(usos, musicas) {
   // as marcadas, conferidas, no formato de ecadEntradas
   const musicasMarcadas = (lista) => {
     const musicas = {};
-    for (const { nome } of lista) {
+    for (const { nome, vezes } of lista) {
       const s = semCodigo[nome];
       if (!s || !s.marcada) continue;
       const isrc = s.isrc.replace(/[\s.-]/g, "").toUpperCase(); // aceita BR-HRG-13-00001
       if (!s.titulo.trim()) throw new Error("Preencha o título da música:\n" + nome);
       if (isrc && !/^[A-Z]{2}[A-Z0-9]{3}\d{7}$/.test(isrc)) throw new Error("O ISRC tem 12 caracteres, como BRPJ71802413. Se não tiver, deixe em branco:\n" + nome);
-      musicas[nome] = { codigo: isrc, dados: [s.titulo, s.interprete, s.autor, s.editora].map((x) => x.trim()) };
+      const tempos = s.tempo === s.tempoPadrao ? null : ecadLerTempos(s.tempo, vezes); // sem mexer: o da timeline
+      if (s.tempo !== s.tempoPadrao && !tempos)
+        throw new Error((vezes === 1 ? "Escreva o tempo em minutos e segundos, como 0:20 ou 1:05:\n" :
+          "São " + vezes + " entradas: escreva um tempo para cada, separados por vírgula (como 0:03, 0:04), ou um só para todas:\n") + nome);
+      musicas[nome] = { codigo: isrc, dados: [s.titulo, s.interprete, s.autor, s.editora].map((x) => x.trim()), classe: s.classe, tempos };
     }
     return musicas;
   };
@@ -5113,9 +5233,10 @@ function ecadMontar(usos, musicas) {
     mostrar("ECAD salvo em:\n" + r.caminho + aviso + "\n\n" + texto);
   });
   aoClicar("btnEcadPlanilha", async (usos, caminho, seq, musicas, aviso) => {
-    const data = $("ecadData").value;
-    const r = await chamar("/ecad/planilha", { caminho: caminho + ".xlsx", programa: programa.value, data, trilhas: ecadEntradas(usos, musicas) });
-    mostrar("Planilha salva em:\n" + r.caminho + "\n\nSequência: " + seq.name + "\nPrograma: " + programa.value + "\nExibição: " + data +
+    const data = $("ecadData").value, horario = $("ecadHora").value.trim(), material = $("ecadMaterial").value.trim() || seq.name;
+    const trilhas = ecadEntradas(usos, musicas).map((t) => Object.assign(t, { classe: t.classe || $("ecadClasse").value || PADRAO, material }));
+    const r = await chamar("/ecad/planilha", { caminho: caminho + ".xlsx", programa: programa.value, data, horario, trilhas });
+    mostrar("Planilha salva em:\n" + r.caminho + "\n\nSequência: " + seq.name + "\nPrograma: " + programa.value + "\nExibição: " + data + (horario ? " às " + horario : "") +
       "\nTrilhas: " + r.linhas + aviso +
       (r.incompletas.length ? "\n\nComplete à mão (faltam dados da música):\n- " + r.incompletas.join("\n- ") : ""));
   });

@@ -1,10 +1,10 @@
 {
-  "versao": "2.0.13",
-  "notas": "ECAD: lista os audios sem codigo para marcar o que e musica (secular, trilha branca) e incluir no TXT e na planilha",
+  "versao": "2.0.14",
+  "notas": "ECAD: lista de programas, material, horario de exibicao, classificacao das trilhas e tempo editavel dos audios sem codigo",
   "arquivos": {
-    "server.py": "45befee995de2e8250955c5a6d5d73fa68b3c5114753dd8d28d7a95a3a428fac",
-    "painel_index.html": "8b8ffb50206b4f8758d2ee1d5d56123d785a4099c445c982d7037b108893a367",
-    "painel_main.js": "d58d2f5f5696fbd1b8fbeea2318883475e043c73c64d4f641fec9079d2b8f400",
+    "server.py": "9146a6de7612846aae0543a4eb51a9fba4df14b2849cb099c55ba2c9d99b7845",
+    "painel_index.html": "0a578a9941a101b2410ac2f84c8b18d100fbf7497f89f5b2a6cdbbec98a09e86",
+    "painel_main.js": "d3fcf0fc2ffb9d2304867b0b3ad86824b6030ecddedffe9841d9811d98c38bb4",
     "img_Bold.png": "11b25dacea1e3b4b7f59249029620f8249af0d13a1d5d55e41e98ebeac134f98",
     "img_Classic.png": "0727478911993ee3d965a8f79d8c41c32ae054118a160adeac55e9e596c1b753",
     "img_Film.png": "c95c7ccc59a1baf6d3f21112a9ddd1ad0cf3184be6c012e7f8c0a5aa74faea85",

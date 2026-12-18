@@ -528,9 +528,20 @@
 
     <h2>Planilha de Programação Musical</h2>
     <label for="ecadPrograma">Programa</label>
+    <select id="ecadProgLista"></select>
     <input id="ecadPrograma" type="text" placeholder="Ex.: BALANÇO DE TERÇA" />
+    <div class="linha"><div id="btnProgGuardar" class="mini" style="flex:1">+ Guardar na lista</div><div id="btnProgTirar" class="mini" style="flex:1">− Tirar da lista</div></div>
+    <label for="ecadMaterial">Material (vai na "Ordem de execução")</label>
+    <input id="ecadMaterial" type="text" placeholder="Ex.: VT - ABERTURA" />
     <label for="ecadData">Data de exibição (dia/mês/ano)</label>
     <input id="ecadData" type="text" placeholder="Ex.: 05/12/2026" />
+    <label for="ecadHora">Horário de exibição (pode deixar vazio)</label>
+    <input id="ecadHora" type="text" placeholder="Ex.: 12:00" />
+    <label for="ecadClasse">Classificação das trilhas</label>
+    <select id="ecadClasse"></select>
+    <div class="dica">Áudio sem código marcado como música tem a classificação dele, lá em cima.</div>
+    <input id="ecadClasseNova" type="text" placeholder="Nova classificação" />
+    <div class="linha"><div id="btnClasseMais" class="mini" style="flex:1">+ Adicionar</div><div id="btnClasseMenos" class="mini" style="flex:1">− Tirar da lista a escolhida</div></div>
     <div id="btnEcadPlanilha" class="cartao"><div class="ico">📊</div><div class="tx"><div class="t1">EXPORTAR PLANILHA</div><div class="t2">Salva o .xlsx no modelo do ECAD e abre</div></div></div>
   </div>
 

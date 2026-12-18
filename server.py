@@ -70,7 +70,7 @@ def parar_tudo():
 
 HOST = "127.0.0.1"
 PORT = 8765
-VERSAO = "2.0.13"
+VERSAO = "2.0.14"
 URL_ATUALIZACAO = "https://raw.githubusercontent.com/podcastpro-edition/podcast-pro/main/"
 
 RE_START = re.compile(r"silence_start:\s*(-?[\d.]+)")
@@ -4111,7 +4111,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/ecad/planilha":
                 try:
                     res = planilha_ecad((corpo.get("caminho") or "").strip(), (corpo.get("programa") or "").strip(),
-                                        (corpo.get("data") or "").strip(), corpo.get("trilhas") or [])
+                                        (corpo.get("data") or "").strip(), corpo.get("trilhas") or [],
+                                        str(corpo.get("horario") or ""))
                 except ValueError as e:
                     return self._responder({"erro": str(e)}, 400)
                 os.startfile(res["caminho"])
@@ -4436,7 +4437,7 @@ def dados_trilha(nome, codigo):
     return tuple(p + [""] * (4 - len(p)))
 
 
-def planilha_ecad(destino, programa, data, trilhas):
+def planilha_ecad(destino, programa, data, trilhas, horario=""):
     """Planilha de Programação Musical (modelo do ECAD) com uma linha por trilha [{nome, codigo, seg}].
     Música sem código ISRC traz também dados = (título, intérprete, autor, editora), digitados pela pessoa."""
     import datetime, io, zipfile
@@ -4451,6 +4452,9 @@ def planilha_ecad(destino, programa, data, trilhas):
         raise ValueError("Preencha a data de exibição no formato dia/mês/ano. Ex.: 05/12/2026")
     if not trilhas:
         raise ValueError("Nenhuma trilha para pôr na planilha.")
+    hora = re.fullmatch(r"([01]?\d|2[0-3])[:hH]([0-5]\d)", horario.strip()) if horario.strip() else None
+    if horario.strip() and not hora:
+        raise ValueError("Escreva o horário de exibição como 12:00, ou deixe vazio.")
 
     # shortcut: o modelo só é baixado se faltar; se um dia ele mudar, incluir em "destinos" na atualização
     modelo = os.path.join(_RAIZ, "modelos", "ecad_modelo.xlsx")
@@ -4462,16 +4466,17 @@ def planilha_ecad(destino, programa, data, trilhas):
 
     txt = lambda col, r, s, v: f'<c r="{col}{r}" s="{s}" t="inlineStr"><is><t>{escape(v, quote=False)}</t></is></c>' if v else f'<c r="{col}{r}" s="{s}"/>'
     num = lambda col, r, s, v, f="": f'<c r="{col}{r}" s="{s}">{f}<v>{v}</v></c>'
-    linhas, incompletas = [], []
+    # opcional em cada trilha: "material" (vai na ordem de execução, com uma linha vazia entre um material e outro) e "classe"
+    linhas, incompletas, r = [], [], 3  # o cabeçalho do modelo ocupa as linhas 1 a 3
     for i, t in enumerate(trilhas, 1):
-        r, seg = i + 3, int(t["seg"])  # o cabeçalho do modelo ocupa as linhas 1 a 3
+        r, seg = r + 1 + (i > 1 and t.get("material") != trilhas[i - 2].get("material")), int(t["seg"])
         titulo, interprete, autor, editora = t.get("dados") or dados_trilha(t["nome"], t["codigo"])
         if not (titulo and interprete and autor and editora):
             incompletas.append(t["nome"])
         linhas.append(f'<row r="{r}" ht="15" customHeight="1">' + txt("A", r, 50, programa) + num("B", r, 51, dia) +
-                      f'<c r="C{r}" s="62"/><c r="D{r}" s="43"/><c r="E{r}" s="37"/><c r="F{r}" s="37"/><c r="G{r}" s="50"/>' +
-                      num("H", r, 37, i) + txt("I", r, 35, titulo) + txt("J", r, 36, autor) + txt("K", r, 36, interprete) +
-                      num("L", r, 37, seg, f"<f>Q{r}*86400</f>") + txt("M", r, 37, "BK") + txt("N", r, 36, editora) +
+                      (num("C", r, 62, repr((int(hora[1]) * 60 + int(hora[2])) / 1440)) if hora else f'<c r="C{r}" s="62"/>') + f'<c r="D{r}" s="43"/><c r="E{r}" s="37"/><c r="F{r}" s="37"/><c r="G{r}" s="50"/>' +
+                      (txt("H", r, 37, t["material"]) if t.get("material") else num("H", r, 37, i)) + txt("I", r, 35, titulo) + txt("J", r, 36, autor) + txt("K", r, 36, interprete) +
+                      num("L", r, 37, seg, f"<f>Q{r}*86400</f>") + txt("M", r, 37, t.get("classe") or "BK") + txt("N", r, 36, editora) +
                       txt("O", r, 74, t["codigo"]) + txt("P", r, 164, "GRAVADO") + num("Q", r, 38, repr(seg / 86400)) + "</row>")
 
     saida = io.BytesIO()
