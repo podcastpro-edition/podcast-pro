@@ -2160,18 +2160,21 @@ async function fluxoVertical(modo, janela) { // modo: "seq" (tudo), "inout" (pon
       lista.sort((a, b) => a.ini - b.ini);
       return lista;
     };
-    const camerasOrdem = camerasUsadas();
+    const camerasOrdem = []; // só as câmeras que têm vídeo nesse trecho
     const videos = {}, cameras = {};
     const nVseq = await origem.getVideoTrackCount();
-    for (const cam of camerasOrdem) {
+    for (const cam of camerasUsadas()) {
       const idx = parseInt(cam.slice(1), 10) - 1;
-      if (idx + 1 > nVseq) throw new Error("a sequência não tem a trilha " + cam);
-      const lista = await lerFaixa("V", idx);
-      if (!lista.length) throw new Error("a trilha " + cam + " não tem nada entre " + INICIO + " s e " + FIM + " s da sequência");
+      const lista = idx < nVseq ? await lerFaixa("V", idx) : [];
+      if (!lista.length) { avisos.push("a trilha " + cam + " está vazia nesse trecho: segui sem ela"); continue; }
       const comArq = lista.find((c) => c.caminho);
       if (!comArq) throw new Error("não consegui ler o arquivo da trilha " + cam);
-      videos[cam] = lista; cameras[cam] = String(comArq.caminho);
+      videos[cam] = lista; cameras[cam] = String(comArq.caminho); camerasOrdem.push(cam);
     }
+    if (!camerasOrdem.length) throw new Error("não achei vídeo nas trilhas " + camerasUsadas().join(", ") + " entre " + INICIO.toFixed(1) + " s e " + FIM.toFixed(1) + " s da sequência");
+    const umaCamera = camerasOrdem.length === 1;
+    const GERAL = umaCamera ? "" : PODCAST.geral; // sozinha, a câmera também segue o rosto
+    if (umaCamera && new Set(videos[camerasOrdem[0]].map((c) => c.caminho)).size > 1) throw new Error("a trilha " + camerasOrdem[0] + " mistura vídeos de arquivos diferentes, e o Vertical ainda só trabalha com um arquivo por trilha. Exporte a sequência e converta o vídeo exportado.");
     const doItem = (cam, T) => { // trecho (item) da câmera que cobre o tempo T, ou o mais próximo
       const l = videos[cam];
       let m = l.find((c) => T >= c.ini - 0.001 && T <= c.fim + 0.001);
@@ -2182,6 +2185,15 @@ async function fluxoVertical(modo, janela) { // modo: "seq" (tudo), "inout" (pon
     // pontos de corte = começos/fins dos clipes de todas as câmeras
     let cortes = [INICIO, FIM];
     for (const cam of camerasOrdem) for (const c of videos[cam]) { if (c.ini > INICIO + 0.03 && c.ini < FIM - 0.03) cortes.push(c.ini); if (c.fim > INICIO + 0.03 && c.fim < FIM - 0.03) cortes.push(c.fim); }
+    if (umaCamera) { // vídeo já finalizado: as trocas de plano estão dentro do arquivo
+      etapa = "procurar as trocas de plano";
+      for (const c of videos[camerasOrdem[0]]) {
+        if (c.des) continue;
+        const a = Math.max(c.ini, INICIO), b = Math.min(c.fim, FIM);
+        const r = await comRelogio("Procurando as trocas de plano dentro do vídeo...", () => chamar("/cortes_cena", { path: c.caminho, ini: c.entrada + (a - c.ini), fim: c.entrada + (b - c.ini) }));
+        for (const t of r.cortes) cortes.push(c.ini + (t - c.entrada));
+      }
+    }
     cortes.sort((a, b) => a - b);
     cortes = cortes.filter((v, k) => k === 0 || v - cortes[k - 1] > 0.04);
     const pecas = [];
@@ -2193,7 +2205,9 @@ async function fluxoVertical(modo, janela) { // modo: "seq" (tudo), "inout" (pon
       if (!camAtiva) camAtiva = ultimaCam;
       ultimaCam = camAtiva;
       const arq = {};
-      for (const cam of camerasOrdem) arq[cam] = [arquivoT(cam, a + 0.001), arquivoT(cam, b - 0.001) + 0.001];
+      // o Premiere arredonda para baixo: sem a folga na saída, a emenda perde 1 quadro (na última peça não há emenda)
+      const folga = k + 2 < cortes.length ? 0.001 : 0;
+      for (const cam of camerasOrdem) arq[cam] = [arquivoT(cam, a + 0.001), arquivoT(cam, b - 0.001) + 0.001 + folga];
       pecas.push({ a, b, t: a - INICIO, camera: camAtiva, arq });
     }
     if (!pecas.length) throw new Error("não achei cortes nesse trecho da sequência");
@@ -2202,7 +2216,7 @@ async function fluxoVertical(modo, janela) { // modo: "seq" (tudo), "inout" (pon
     etapa = "procurar os rostos";
     for (const [c, caminho] of Object.entries(cameras)) { if (!caminho || caminho === "undefined" || caminho === "null") throw new Error("o Premiere não me deu o caminho do arquivo da câmera " + c + " (veio: " + JSON.stringify(caminho) + ")"); }
     const rr = await comRelogio("Procurando os rostos para enquadrar (" + pecas.length + " trechos)...\n(só isso é calculado; os cortes já feitos são reaproveitados)", () => chamar("/crops_vertical", {
-      path: Object.values(cameras)[0], cameras, geral: PODCAST.geral, pecas: pecas.map((p) => ({ arq: p.arq })), seguir: SEGUIR,
+      path: Object.values(cameras)[0], cameras, geral: GERAL, pecas: pecas.map((p) => ({ arq: p.arq })), seguir: SEGUIR,
     }));
     pecas.forEach((p, i) => { p.crops = rr.crops[i]; });
 
@@ -2311,8 +2325,16 @@ async function fluxoVertical(modo, janela) { // modo: "seq" (tudo), "inout" (pon
     }
     for (const c of usados) await executar(projeto, "Vertical: limpar", () => itens[c].clip.createClearInOutPointsAction());
     for (const k of Object.keys(itens)) if (k.indexOf("A:") === 0) await executar(projeto, "Vertical: limpar", () => itens[k].clip.createClearInOutPointsAction());
-    try { // silencia o áudio das câmeras (o áudio bom vem dos microfones)
-      for (let i = 0; i < baseA; i++) await (await sequencia.getAudioTrack(i)).setMute(true);
+    try { // silencia o áudio das câmeras (o áudio bom vem dos microfones); sem microfone à parte, só soa o que soava na original
+      const nAnova = feitasA ? baseA : await sequencia.getAudioTrackCount();
+      for (let i = 0; i < nAnova; i++) {
+        let soa = false;
+        if (!feitasA && i < nAseq) {
+          const trO = await origem.getAudioTrack(i);
+          soa = (await lerFaixa("A", i)).some((c) => !c.des) && !(typeof trO.isMuted === "function" && await trO.isMuted());
+        }
+        if (!soa) await (await sequencia.getAudioTrack(i)).setMute(true);
+      }
     } catch (e) { avisos.push("não consegui silenciar trilhas: " + (e && e.message ? e.message : e)); }
 
     // enquadramento: posição e escala de cada pedaço, em todas as câmeras
@@ -2327,8 +2349,8 @@ async function fluxoVertical(modo, janela) { // modo: "seq" (tudo), "inout" (pon
         const W = c.largura, H = c.altura;
         const s0 = ALT / H;                       // escala que enche a altura
         let s = s0;
-        if (cam !== PODCAST.geral) s = s0 * 1.15; // folga para poder subir/descer o enquadramento
-        if (cam !== PODCAST.geral && c.rostos > 0) s = Math.min(Math.max(s0 * 1.15, (0.16 * ALT) / (c.fh * H)), s0 * 2.2);
+        if (cam !== GERAL) s = s0 * 1.15; // folga para poder subir/descer o enquadramento
+        if (cam !== GERAL && c.rostos > 0) s = Math.min(Math.max(s0 * 1.15, (0.16 * ALT) / (c.fh * H)), s0 * 2.2);
         const janL = LARG / s / W, janA = ALT / s / H;   // tamanho da janela, relativo ao quadro de origem
         const cx = Math.min(Math.max(c.cx, janL / 2), 1 - janL / 2);
         const cy = Math.min(Math.max(c.cy + 0.12 * janA, janA / 2), 1 - janA / 2); // rosto a ~38% da altura
@@ -2338,7 +2360,7 @@ async function fluxoVertical(modo, janela) { // modo: "seq" (tudo), "inout" (pon
         const mov = cadeia.getComponentAtIndex(1);
         const w = { posicao: mov.getParam(0), escala: mov.getParam(1), posX, posY, escalaPct: s * 100, kfs: [] };
         // acompanhar o rosto: um ponto de posição a cada mudança de lugar do rosto (só na câmera ativa do trecho)
-        if (c.traj && c.traj.length >= 2 && pecas[i].camera === cam && cam !== PODCAST.geral) {
+        if (c.traj && c.traj.length >= 2 && pecas[i].camera === cam && cam !== GERAL) {
           for (const [tr, tx, ty] of c.traj) {
             const kx = Math.min(Math.max(tx, janL / 2), 1 - janL / 2);
             const ky = Math.min(Math.max(ty + 0.12 * janA, janA / 2), 1 - janA / 2);

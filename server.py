@@ -70,7 +70,7 @@ def parar_tudo():
 
 HOST = "127.0.0.1"
 PORT = 8765
-VERSAO = "2.0.14"
+VERSAO = "2.0.15"
 URL_ATUALIZACAO = "https://raw.githubusercontent.com/podcastpro-edition/podcast-pro/main/"
 
 RE_START = re.compile(r"silence_start:\s*(-?[\d.]+)")
@@ -3455,6 +3455,24 @@ def crops_vertical(cameras, geral, pecas, seguir="parado"):
 crops_vertical = com_cache(crops_vertical)
 
 
+def cortes_de_cena(path, ini, fim, espaco=1.0):
+    """Trocas de plano dentro de um vídeo já finalizado (tempos do arquivo), com pelo menos `espaco` s entre elas."""
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-ss", f"{ini:.6f}", "-t", f"{fim - ini:.6f}", "-i", path, "-an",
+                        "-vf", "scale=320:-2,select='gt(scene,0.2)',showinfo", "-f", "null", "-"], capture_output=True)
+    if r.returncode:
+        raise RuntimeError("Não consegui ler os cortes do vídeo: " + r.stderr.decode("utf-8", "ignore")[-300:])
+    cortes, ultimo = [], ini
+    for m in re.finditer(rb"pts_time:([0-9.]+)", r.stderr):
+        t = ini + float(m.group(1))
+        if t - ultimo >= espaco and fim - t >= espaco:
+            cortes.append(t)
+            ultimo = t
+    return {"cortes": cortes}
+
+
+cortes_de_cena = com_cache(cortes_de_cena)
+
+
 def plano_vertical(wav, cameras, pessoas, geral, inicio, fim, duracao_minima=2.0):
     import numpy as np
     plano = plano_podcast(wav, cameras, pessoas, geral, 0.5, 0.25, duracao_minima, False)
@@ -4360,6 +4378,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._responder(capitulos(caminho, corpo.get("recorte")))
                 except Exception as e:
                     return self._responder({"erro": str(e)}, 400)
+            if self.path == "/cortes_cena":
+                return self._responder(cortes_de_cena(corpo["path"], corpo["ini"], corpo["fim"]))
             if self.path == "/crops_vertical":
                 for nome_c, o in corpo["cameras"].items():
                     if not isinstance(o, str) or not os.path.isfile(o):

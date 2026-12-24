@@ -1,10 +1,10 @@
 {
-  "versao": "2.0.14",
-  "notas": "ECAD: lista de programas, material, horario de exibicao, classificacao das trilhas e tempo editavel dos audios sem codigo",
+  "versao": "2.0.15",
+  "notas": "Vertical: funciona com um video so (com o som dele e um enquadramento por troca de plano) e nao perde mais quadro nas emendas",
   "arquivos": {
-    "server.py": "9146a6de7612846aae0543a4eb51a9fba4df14b2849cb099c55ba2c9d99b7845",
+    "server.py": "57ecf69fd3d07049cf34d2090781f98cb22d9e378864255005c491d4270fac01",
     "painel_index.html": "0a578a9941a101b2410ac2f84c8b18d100fbf7497f89f5b2a6cdbbec98a09e86",
-    "painel_main.js": "d3fcf0fc2ffb9d2304867b0b3ad86824b6030ecddedffe9841d9811d98c38bb4",
+    "painel_main.js": "49e47c198e83d06e0485f088503f1569a111e6cc798c289f7e4ce233c4b0117e",
     "img_Bold.png": "11b25dacea1e3b4b7f59249029620f8249af0d13a1d5d55e41e98ebeac134f98",
     "img_Classic.png": "0727478911993ee3d965a8f79d8c41c32ae054118a160adeac55e9e596c1b753",
     "img_Film.png": "c95c7ccc59a1baf6d3f21112a9ddd1ad0cf3184be6c012e7f8c0a5aa74faea85",
