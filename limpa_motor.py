@@ -154,8 +154,9 @@ def juntar(clipes, dur):
 
 def separar(entrada, modelo, marca, pasta):
     """Roda o modelo num processo a parte (libera a placa no fim) e devolve o pedaco com a marca no nome."""
+    # pedacos de 5 s (501): os de 8 a 11 s do padrao nao cabem numa placa de 4 GB e ficam ate 5 vezes mais lentos
     T.rodar([sys.executable, os.path.abspath(__file__), "--separador", entrada, "-m", modelo, "--model_file_dir", MODELOS, "--output_dir", pasta,
-             "--output_format", "WAV", "--normalization", "1.0", "--mdxc_overlap", "4"])
+             "--output_format", "WAV", "--normalization", "1.0", "--mdxc_overlap", "2", "--mdxc_segment_size", "501", "--mdxc_override_model_segment_size"])
     base = os.path.splitext(os.path.basename(entrada))[0]
     achados = [f for f in os.listdir(pasta) if f.startswith(base + "_(" + marca + ")")]
     if not achados:

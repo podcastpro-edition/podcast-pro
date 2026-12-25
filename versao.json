@@ -1,8 +1,8 @@
 {
-  "versao": "2.2.0",
-  "notas": "Visual novo: menu lateral que voce organiza arrastando, uma cor para cada aba, tela inicial com icones grandes e logo novo. Galeria de legendas so com os modelos criados e 14 modelos novos. Nova aba Limpar audio, com previa do in/out (instala com um botao dentro da aba). Ajuda (?) em cada aba, mensagens mais simples, nomes e cameras guardados. Podcast em 3 passos com a foto de cada camera, e os Mais usados na tela inicial.",
+  "versao": "2.2.1",
+  "notas": "Limpar audio muito mais rapido em placas de video pequenas, com o mesmo som. Visual novo: menu lateral que voce organiza arrastando, uma cor para cada aba, tela inicial com icones grandes e logo novo. Galeria de legendas so com os modelos criados e 14 modelos novos. Nova aba Limpar audio, com previa do in/out (instala com um botao dentro da aba). Ajuda (?) em cada aba, mensagens mais simples, nomes e cameras guardados. Podcast em 3 passos com a foto de cada camera, e os Mais usados na tela inicial.",
   "arquivos": {
-    "server.py": "4f69104960909da4b066cf0bc3b8dbb2c43e320a266872b5f6ed06d0d0605e97",
+    "server.py": "3cd4761227d9ffca88510c8336d7522766e65211f2d61f2c19001fdcb60b486d",
     "painel_index.html": "033919a7ea6c7b66379fab9582352f7e9284b0eb538b42726b8afefac9a5746b",
     "painel_main.js": "311b823cff3a6163dd0df4528e9bac67c594460c7937f85f6e988723bb7afc88",
     "img_Bold.png": "11b25dacea1e3b4b7f59249029620f8249af0d13a1d5d55e41e98ebeac134f98",
@@ -15,7 +15,7 @@
     "img_Criativo_3.png": "10c1bb41ca1de29d54ac61c914417a03357e804bb5fa0ace62c05f7e5f0eca3d",
     "img_Criativo_4.png": "6120f9ab09df1bb31c93a9fc7351c7cfabd3c2332b5c98cdb39b2fe61e344e29",
     "base_modelos.prproj": "c6d88be9dd58475c12e20aca4cde03139b74e77f1ee1a1f77d04b6b789ead590",
-    "limpa_motor.py": "8b6be3907c35ea85aee2718e9c083f7994b7607c4d6050a192ffdaf86475233b",
+    "limpa_motor.py": "3e825b148ead4e6078800b94b39791f4f061386a4368b8c585df7c8357ac6d59",
     "img_ic_Audio.png": "3a2b3f00fb853d8c87834ee53acb239ee94db369c792219b915ae2cc85666f06",
     "img_ic_Audio_on.png": "841acde74ad69954f2f6feb5de1213ebb93859cf5078475164bd2f9745cfac5b",
     "img_ic_Avancado.png": "934428357caff4f8b3158b0334e6611a7eaf2763505e54f617592367bcf87b6f",
