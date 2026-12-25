@@ -5,68 +5,81 @@
   <title>PODCAST PRO</title>
   <style>
     html, body { height: 100%; }
-    body {
-      position: relative;
-      margin: 0;
-      padding: 12px;
-      box-sizing: border-box;
-      overflow-y: scroll;
-      font-family: sans-serif;
-      font-size: 12px;
-      color: #d8d8d8;
-      background: #232323;
-    }
-    h2 { font-size: 13px; margin: 14px 0 4px; font-weight: 600; }
-    label { display: block; margin: 8px 0 2px; }
-    input[type="text"], input[type="number"], select {
-      width: 100%;
-      box-sizing: border-box;
-      padding: 4px 6px;
-    }
-    .linha { display: flex; gap: 8px; }
-    .linha > div { flex: 1; }
-    .ajuste { margin: 12px 0 4px; }
-    .ajuste .topo { display: flex; justify-content: space-between; align-items: center; }
-    .ajuste label { margin: 0; }
-    .controle { display: flex; align-items: center; gap: 8px; }
-    .controle span { min-width: 72px; text-align: center; }
-    button.passo { margin: 0; padding: 2px 14px; min-width: 34px; }
-    .dica { font-size: 11px; color: #9a9a9a; margin: 2px 0 0; }
-    button { margin: 10px 8px 0 0; padding: 5px 12px; }
-
-    /* abas */
-    #abas { display: flex; gap: 4px; flex-wrap: wrap; }
-    #abas button { margin: 0; padding: 4px 9px; }
-    #abas button.ativa { background-color: #3b6fd4; color: #ffffff; }
-    .aba { display: none; }
-    .aba.visivel { display: block; }
-
-    /* botões */
-    button.principal { display: block; width: 100%; margin: 12px 0 0; padding: 9px 12px; font-size: 13px; background-color: #3b6fd4; color: #ffffff; }
-    button.secundario { display: block; width: 100%; margin: 8px 0 0; padding: 6px 12px; }
-
-    #status {
-      margin: 10px 0 0;
-      padding: 8px;
-      background: #1a1a1a;
-      white-space: pre-wrap;
-      word-break: break-word;
-      min-height: 40px;
-      max-height: 220px;
-      overflow-y: auto;
-    }
+    body { position: relative; margin: 0; padding: 0; box-sizing: border-box; overflow: hidden; font-family: "Segoe UI", sans-serif; font-size: 13px; color: #e7e9f0; background: #12141b; }
+    #abas { position: absolute; left: 0; top: 0; bottom: 0; width: 50px; box-sizing: border-box; padding: 6px 5px; background-color: #1b1e28; border-right: 1px solid #2e3342; overflow-y: auto; }
+    .pill { width: 39px; height: 37px; margin: 0 0 2px; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+    .pill:hover { background-color: #2a2f40; }
+    .pill img { width: 22px; height: 22px; }
+    .pill .aceso { display: none; }
+    .pill.ativa .aceso { display: block; }
+    .pill.ativa .normal { display: none; }
+    .puxando { opacity: .45; }
+    #topo { position: absolute; left: 50px; right: 0; top: 0; height: 72px; box-sizing: border-box; padding: 8px 42px 0; border-bottom: 1px solid #2e3342; display: flex; flex-direction: row; align-items: center; justify-content: center; }
+    #logoTopo { width: 284px; max-width: 100%; height: 34px; object-fit: contain; }
+    #topo.casa #logoTopo { height: 50px; }
+    #topo.casa { height: 112px; padding: 0 14px; }
+    #verPainel { position: absolute; right: 10px; top: 6px; font-size: 10px; color: #9aa1b5; }
+    #btnAjuda { position: absolute; right: 10px; bottom: 10px; width: 24px; height: 24px; line-height: 22px; box-sizing: border-box; border: 1px solid #9aa1b5; border-radius: 12px; text-align: center; font-size: 14px; font-weight: 600; color: #e7e9f0; cursor: pointer; }
+    #btnAjuda:hover { background-color: #2a2f40; }
+    #conteudo { position: absolute; left: 50px; right: 0; top: 72px; bottom: 120px; box-sizing: border-box; padding: 4px 14px 16px; overflow-y: auto; }
+    #conteudo.casa { top: 112px; }
+    #rodape { position: absolute; left: 50px; right: 0; bottom: 0; box-sizing: border-box; padding: 10px 14px; background-color: #1b1e28; border-top: 1px solid #2e3342; }
+    #status { white-space: pre-wrap; word-break: break-word; max-height: 150px; overflow-y: auto; font-size: 12px; color: #9aa1b5; }
     #status.erro { color: #ff8a80; }
-    .aviso { margin: 8px 0 0; padding: 6px 8px; background: #2d2d2d; color: #c9c9c9; }
-
-    body { background: #1b1b22; }
-    h2 { color: #ffffff; font-size: 16px; font-weight: 700; }
-    .dica { color: #a0a0b0; }
-    #abas { gap: 6px; }
-    .pill { padding: 6px 12px; border-radius: 16px; background-color: #2e2e3a; color: #cfcfdc; cursor: pointer; font-weight: 600; }
-    .pill.ativa { background-color: #ff6a2b; color: #ffffff; }
-    #status { background-color: #26262f; border-radius: 12px; padding: 10px; color: #e6e6ee; }
-    .aviso { background-color: #26262f; border-radius: 12px; padding: 8px 10px; }
-    .cartao { display: flex; flex-direction: row; align-items: center; gap: 12px; margin: 14px 0 0; padding: 14px; border-radius: 16px; cursor: pointer; color: #ffffff; background-color: #ff6a2b; }
+    #statusDet { display: none; white-space: pre-wrap; word-break: break-word; max-height: 170px; overflow-y: auto; margin: 6px 0 0; font-size: 12px; color: #9aa1b5; }
+    .aba, .pe, .parte { display: none; }
+    .aba.visivel, .pe.visivel { display: block; }
+    .parte.on { display: block; }
+    h2, label { display: block; margin: 14px 0 5px; font-size: 12px; font-weight: 600; color: #9aa1b5; }
+    input[type="text"], select, textarea { width: 100%; box-sizing: border-box; padding: 6px 8px; border-radius: 5px; border: 1px solid #2e3342; background-color: #1b1e28; color: #e7e9f0; font-size: 13px; }
+    /* o Premiere soma a margem interna dele: com mais de 4px, ou com cor de fundo, o texto aparece cortado */
+    input[type="text"] { padding: 4px 6px; background-color: transparent; }
+    /* ele também põe um espaço em volta de cada caixa, que afasta o título dela */
+    input[type="text"], select, textarea { margin: 0; }
+    select + input[type="text"], .dica + input[type="text"] { margin: 6px 0 0; }
+    .dica { white-space: pre-line; font-size: 12px; color: #9aa1b5; margin: 5px 0 0; }
+    .rt { font-size: 13px; color: #e7e9f0; }
+    .aviso { margin: 8px 0 0; padding: 9px 12px; border: 1px solid #2e3342; border-radius: 8px; background-color: #1b1e28; color: #c3c8d8; white-space: pre-wrap; }
+    .linha { display: flex; flex-direction: row; }
+    .linha > div { flex: 1; margin-right: 8px; }
+    .linha > div:last-child { margin-right: 0; }
+    .caixa { border: 1px solid #2e3342; border-radius: 8px; background-color: #1b1e28; }
+    .op { display: flex; flex-direction: row; align-items: center; justify-content: space-between; padding: 6px 12px; border-bottom: 1px solid #2e3342; }
+    .op:last-child { border-bottom: 0; }
+    .op span { flex: 1; margin-right: 8px; }
+    .op select { width: 48%; }
+    .chips { display: flex; flex-direction: row; flex-wrap: wrap; margin: 0; }
+    .chip { padding: 7px 11px; margin: 0 6px 6px 0; border-radius: 6px; border: 1px solid #2e3342; background-color: #1b1e28; color: #9aa1b5; font-size: 12px; cursor: pointer; }
+    .chip:hover { color: #ffffff; }
+    .seg { display: flex; flex-direction: row; margin: 10px 0 2px; }
+    .seg .chip { flex: 1; text-align: center; }
+    .seg .chip:last-child { margin-right: 0; }
+    .bt { padding: 10px 12px; border-radius: 6px; text-align: center; font-size: 13px; font-weight: 600; color: #12141b; cursor: pointer; }
+    .bt:hover { opacity: .88; }
+    .mini, .menu { box-sizing: border-box; margin: 8px 0 0; padding: 8px 12px; border-radius: 6px; border: 1px solid #2e3342; background-color: #1b1e28; color: #e7e9f0; cursor: pointer; }
+    .mini { text-align: center; }
+    .menu { font-weight: 600; }
+    .mini:hover, .menu:hover { border-color: #9aa1b5; }
+    .pe .mini { margin: 0 0 8px; }
+    .pe .bt { margin-bottom: 8px; }
+    .pb-ok { margin: 10px 0 0; padding: 8px 12px; border-radius: 6px; text-align: center; font-weight: 600; color: #6fd49c; background-color: #173326; cursor: pointer; }
+    .mais { margin: 6px 0 0; padding: 7px 0; font-weight: 600; cursor: pointer; }
+    .ajuste { padding: 8px 12px 9px; border-bottom: 1px solid #2e3342; }
+    .ajuste:last-child { border-bottom: 0; }
+    .ajuste .topo { display: flex; flex-direction: row; justify-content: space-between; align-items: center; }
+    .ajuste label { margin: 0; color: #e7e9f0; font-size: 13px; font-weight: 400; }
+    .ajuste .topo span:last-child { white-space: nowrap; margin-left: 8px; }
+    .controle { display: flex; flex-direction: row; align-items: center; }
+    .controle span { min-width: 64px; text-align: center; }
+    .controle sp-slider { flex: 1; margin: 0 6px; }
+    .passo { width: 24px; height: 22px; border-radius: 5px; border: 1px solid #2e3342; color: #e7e9f0; text-align: center; line-height: 20px; font-size: 15px; cursor: pointer; }
+    .passo:hover { border-color: #9aa1b5; }
+    .grade { display: flex; flex-direction: row; flex-wrap: wrap; margin: 10px -4px 0; }
+    .card { width: 33.33%; box-sizing: border-box; padding: 4px; cursor: pointer; }
+    .card .dentro { height: 116px; box-sizing: border-box; padding: 20px 4px 0; border: 1px solid #2e3342; border-radius: 10px; background-color: #1b1e28; display: flex; flex-direction: column; align-items: center; }
+    .card .dentro:hover { background-color: #252a38; border-color: #9aa1b5; }
+    .card img { width: 44px; height: 44px; margin-bottom: 9px; }
+    .card .nome { text-align: center; font-size: 13px; font-weight: 600; color: #ffffff; }
     #listaLeg { max-height: 340px; overflow-y: auto; margin: 6px 0; border: 1px solid #3a3a48; border-radius: 10px; background: #15151c; }
     #listaLeg .lin { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-bottom: 1px solid #25252f; }
     #listaLeg .lin:last-child { border-bottom: none; }
@@ -96,11 +109,6 @@
     #carregandoTrilho { height: 8px; border-radius: 4px; background-color: #34344a; overflow: hidden; }
     #carregandoBarra { height: 8px; width: 25%; border-radius: 4px; background-color: #ff6a2b; }
     #carregandoTexto { margin-top: 6px; color: #e6e6ee; font-size: 12px; }
-    .pb-ok { margin: 14px 0 6px; padding: 12px; border-radius: 12px; text-align: center; font-weight: 700; color: #ffffff; background-color: #2e7d4f; cursor: pointer; }
-    label { margin: 12px 0 0; }
-    label + select, label + input[type="text"], label + input[type="number"] { margin: 2px 0 0; }
-    .titulo-destaque { margin: 20px 0 4px; padding: 6px 10px; border-radius: 6px; background-color: #1d1d2b; border: 0; color: #d9d4ff; text-align: center; font-size: 15px; font-weight: 800; letter-spacing: 1px; }
-    .sub-destaque { text-align: center; font-size: 13px; color: #b4b4c6; margin: 4px 0 8px; }
     .ed-card { background-color: #23232f; border: 1px solid #3a3a4c; border-radius: 12px; padding: 8px 10px; margin: 6px 0; }
     .ed-tit { font-weight: 700; color: #ffffff; margin: 0 0 6px; font-size: 16px; }
     .ed-card input[type="text"], .ed-card select, .ed-card textarea { margin: 2px 0 0; font-size: 14px; }
@@ -128,66 +136,24 @@
     .ed-flista { max-height: 240px; overflow-y: scroll; margin-top: 4px; padding: 4px; border-radius: 10px; background-color: #15151e; border: 1px solid #3a3a4c; }
     .ed-fitem { padding: 2px 4px; border-radius: 6px; cursor: pointer; border: 1px solid #15151e; }
     .ed-fitem.sel { border-color: #6a58e0; }
-    #btnTopo { position: absolute; right: 14px; top: 0; width: 38px; height: 38px; border-radius: 50%; background-color: #3a3a44; color: #fff; text-align: center; line-height: 36px; font-size: 24px; font-weight: 700; cursor: pointer; opacity: 0; display: none; z-index: 50; }
-    #btnTopo.vis { opacity: .5; display: block; }
-    #btnTopo.vis:hover { opacity: .95; }
     #galeria { display: block; }
-    #galeria .favoritos, #galeria .outros { display: flex; flex-wrap: wrap; gap: 8px; }
-    #galeria .outros { max-height: 230px; overflow-y: auto; margin-top: 8px; padding: 6px; border: 1px solid #3a3a48; border-radius: 10px; background: #15151c; }
+    #galeria .favoritos { display: flex; flex-wrap: wrap; gap: 8px; }
     #galeria .mini { margin-top: 8px; }
     #galeria .modelo { position: relative; }
     #galeria .modelo .nome { display: flex; justify-content: space-between; align-items: center; }
-    #galeria .estrela { cursor: pointer; font-size: 15px; color: #8a8aa0; padding: 0 2px; }
-    #galeria .estrela.on { color: #ffc400; }
     #galeria { display: block; margin: 6px 0 8px; }
     #galeria .modelo { width: calc(50% - 4px); box-sizing: border-box; border: 2px solid #3a3a48; border-radius: 12px; background: #1b1b24; cursor: pointer; overflow: hidden; }
     #galeria .modelo.sel { border-color: #7c4dff; background: #26203d; }
-    #galeria .modelo img { display: block; width: 100%; height: 70px; object-fit: cover; background: #000; }
+    #galeria .modelo img { display: block; width: 100%; height: 70px; object-fit: contain; background: #000; }
     #galeria .modelo .sem { height: 70px; display: flex; align-items: center; justify-content: center; background: #111118; color: #8a8aa0; font-size: 11px; }
     #galeria .modelo .nome { padding: 5px 8px; font-size: 11px; font-weight: 600; }
-    #Legendas .cartao { background-color: #7c4dff; }
-    #Vertical .cartao { background-color: #12a4a0; }
-    #Silencios .cartao { background-color: #e8457c; }
-    #Buscar .cartao { background-color: #e0a100; }
-    .cartao .ico { width: 44px; height: 44px; border-radius: 22px; background-color: rgba(255,255,255,0.22); text-align: center; font-size: 22px; line-height: 44px; }
-    .cartao .t1 { font-size: 14px; font-weight: 700; }
-    .cartao .t2 { font-size: 11px; opacity: 0.85; margin-top: 2px; }
-    .mini { margin: 8px 0 0; padding: 9px 12px; border-radius: 12px; background-color: #2e2e3a; color: #e6e6ee; text-align: center; cursor: pointer; border: 1px solid #44445a; }
-    .passo { width: 30px; height: 30px; border-radius: 15px; background-color: #ff6a2b; color: #fff; text-align: center; line-height: 30px; font-size: 16px; font-weight: 700; cursor: pointer; }
-    .menu { margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; background-color: #2e2e3a; border: 1px solid #44445a; color: #e6e6ee; font-weight: 700; cursor: pointer; }
     .pessoa input { flex: 1.3; width: 0; }
-    .cxAp { border: 2px solid #f5b301; color: #ffe29a; }
-    .cxPt { border: 2px solid #5b4bc4; color: #cfc8f5; }
-    .mais { margin: 6px 0 10px; padding: 7px 0; border-radius: 12px; text-align: center; font-size: 20px; font-weight: 800; line-height: 20px; color: #ffffff; cursor: pointer; }
-    .mais.ouro { background-color: #f5b301; }
-    .mais.lar { background-color: #4a3d9e; }
-    #menuPartic { background-color: #1f3a6e; border: 1px solid #2f5aa8; color: #ffffff; }
-    .rot { margin: 12px 0 0; padding: 0; font-size: 14px; font-weight: 700; color: #ffffff; }
-    .rot + select { margin: 2px 0 0; border: 2px solid #2f5aa8; background-color: #1b2540; color: #ffffff; font-weight: 700; padding: 6px 8px; }
     .tirar { width: 26px; height: 26px; border-radius: 13px; background-color: #3a2024; color: #ffb4b8; text-align: center; line-height: 24px; font-size: 16px; cursor: pointer; flex: none; align-self: center; }
     .pessoa { display: flex; flex-direction: row; gap: 6px; margin: 4px 0 0; }
     .pessoa input { flex: 1.3; width: 0; }
     .pessoa select { flex: 1; width: 0; }
     .pessoa.cab span { flex: 1; color: #9a9ab0; font-size: 11px; }
     .pessoa.cab span:first-child { flex: 1.3; }
-    input[type="text"], select { border-radius: 10px; }
-    .marca { font-size: 15px; font-weight: 800; letter-spacing: 1px; color: #ffffff; margin: 0 0 8px; }
-    .marca span { color: #ff6a2b; }
-    .marca small { font-size: 10px; font-weight: 400; letter-spacing: 0; color: #7c7c8e; margin-left: 4px; }
-    /* ---- V2 ---- */
-    #Inicio .grade { display: flex; flex-wrap: wrap; justify-content: space-between; }
-    #Inicio .card { width: calc(50% - 5px); box-sizing: border-box; margin-bottom: 10px; padding: 12px; border-radius: 14px;
-      background: #1d1d27; border: 1px solid #34344a; cursor: pointer; }
-    #Inicio .card:hover { border-color: #ff6a2b; }
-    #Inicio .card .ic { font-size: 22px; }
-    #Inicio .card .t { font-size: 13px; font-weight: 700; color: #fff; margin-top: 4px; }
-    #Inicio .card .d { font-size: 11px; color: #9a9aae; margin-top: 2px; }
-    .passos { display: flex; margin: 6px 0 10px; }
-    .passos div { flex: 1; text-align: center; font-size: 10px; color: #9a9aae; border-top: 3px solid #34344a; padding-top: 4px; margin-right: 4px; }
-    .passos div.on { color: #fff; border-top-color: #ff6a2b; }
-    .chips { display: flex; flex-wrap: wrap; margin: 4px 0 8px; }
-    .chip { padding: 6px 10px; margin: 0 6px 6px 0; border-radius: 14px; background: #2a2a38; color: #ddd; font-size: 12px; cursor: pointer; }
-    .chip.on { background: #4a3fa0; color: #fff; }
     #revisao { display: none; margin: 8px 0; padding: 10px; border: 1px solid #7c4dff; border-radius: 12px; background: #1b1830; }
     #revisao .lin { display: flex; align-items: flex-start; margin-bottom: 6px; }
     #revisao .tc { width: 52px; flex: none; font-size: 11px; color: #b9acff; padding-top: 6px; }
@@ -195,168 +161,307 @@
     #revisao .duvida { border-color: #c0392b; }
     #listaRev { max-height: 340px; overflow-y: auto; }
     #capTexto { width: 100%; box-sizing: border-box; min-height: 110px; background: #15151c; color: #eee; border: 1px solid #3a3a48; border-radius: 8px; padding: 6px; font-size: 12px; }
+    #carregando { margin: 0 0 8px; padding: 0; background-color: transparent; border: 0; }
+    #carregandoTrilho, #carregandoBarra { height: 5px; }
+    #carregando .mini { margin: 7px 0 0; }
+    #popup .px { white-space: pre-wrap; }
+    .seq { display: flex; flex-direction: row; align-items: center; margin: 10px 0 10px; padding: 7px 12px; border: 1px solid #2e7d4f; border-radius: 8px; background-color: #15291f; }
+    .seq.falta { border-color: #a8443c; background-color: #2e1917; }
+    .bola { width: 10px; height: 10px; border-radius: 5px; margin-right: 10px; background-color: #3fbf74; }
+    .falta .bola { background-color: #ff5a4f; }
+    .seqt { flex: 1; min-width: 0; }
+    #seqRotulo { font-size: 11px; color: #8fd8ae; }
+    .falta #seqRotulo { color: #ff9a92; }
+    #seqNome { font-size: 13px; font-weight: 600; color: #ffffff; word-break: break-word; }
+    .passo_ { margin: 0 0 9px; border: 1px solid #2e3342; border-radius: 10px; background-color: #1b1e28; }
+    .passo_.aberto { border-color: #ff6a2b; }
+    .passo_.depois { opacity: .55; }
+    .ptopo { display: flex; flex-direction: row; align-items: center; padding: 10px 12px; cursor: pointer; }
+    .pnum { width: 28px; height: 28px; margin-right: 10px; border-radius: 14px; background-color: #2e3342; color: #e7e9f0; text-align: center; line-height: 28px; font-size: 15px; font-weight: 700; flex-shrink: 0; }
+    .aberto .pnum { background-color: #ff6a2b; color: #12141b; }
+    .feito .pnum { background-color: #3fbf74; color: #12141b; }
+    .ptit { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; color: #ffffff; }
+    .pres { font-size: 12px; font-weight: 400; color: #9aa1b5; }
+    .pmudar { display: none; margin-left: 8px; font-size: 12px; color: #9aa1b5; text-decoration: underline; }
+    .pcorpo { padding: 0 12px 12px; }
+    .gente { display: flex; flex-direction: row; align-items: center; margin: 0 0 10px; }
+    .gente.geral { margin: 12px 0 0; padding: 12px 0 0; border-top: 1px solid #2e3342; }
+    .foto { width: 76px; height: 50px; margin-right: 9px; border-radius: 6px; object-fit: cover; background-color: #12141b; flex-shrink: 0; }
+    .lado { flex: 1; min-width: 0; }
+    .cima, .baixo { display: flex; flex-direction: row; align-items: center; }
+    .cima { margin: 0 0 4px; }
+    .cima input { flex: 1; width: 0; min-width: 0; }
+    .baixo { flex-wrap: wrap; }
+    .papel { flex: 1; min-width: 62px; font-size: 11px; color: #9aa1b5; }
+    .baixo select { width: 72px; flex-shrink: 0; }
+    .gtit { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
+    #Podcast .bt { margin: 12px 0 0; background-color: #ff6a2b; }
+    #Podcast .grande { padding: 15px 12px; font-size: 16px; }
+    #Podcast .mais { margin: 0 8px 0 0; padding: 8px 4px; border-radius: 6px; border: 1px solid #ff6a2b; background-color: #2c1f1c; text-align: center; font-size: 12px; }
+    #Podcast .mais:last-child { margin-right: 0; }
+    #Podcast .mais:hover { background-color: #46291f; }
+    .chip.rit { display: flex; flex-direction: row; align-items: center; margin: 0 0 7px; padding: 7px 10px; border-radius: 8px; }
+    .rtexto { width: 112px; margin-right: 8px; flex-shrink: 0; }
+    .rnome { font-size: 14px; font-weight: 600; color: #ffffff; }
+    .rdica { font-size: 11px; font-weight: 400; color: #9aa1b5; }
+    .risc { flex: 1; height: 22px; display: flex; flex-direction: row; }
+    .risc div { flex: 1; height: 22px; margin-right: 2px; border-radius: 2px; background-color: #5a6280; }
+    .risc .r1 { background-color: #8a93b5; }
+    #conteudo #Podcast .rit.on, #conteudo #podTrecho .chip.on { background-color: #2c1f1c; border-color: #ff6a2b; color: #ffffff; }
+    .rit.on .r0 { background-color: #ff6a2b; }
+    .rit.on .r1 { background-color: #ffb08c; }
+    .dois .chip { flex: 1; margin: 0 8px 0 0; padding: 12px 4px; text-align: center; font-weight: 600; font-size: 13px; }
+    .dois .chip:last-child { margin-right: 0; }
+    #fimPodcast { padding: 12px 0; text-align: center; }
+    .fimok { width: 64px; height: 64px; margin: 0 auto 10px; border-radius: 32px; background-color: #3fbf74; color: #12141b; font-size: 36px; font-weight: 700; line-height: 62px; text-align: center; }
+    .fimt { font-size: 20px; font-weight: 600; color: #ffffff; }
+    #fimTexto { margin: 5px 0 22px; color: #c3c8d8; }
+    .fimq { color: #9aa1b5; }
+    .fimb { display: flex; flex-direction: row; align-items: center; margin: 9px 0 0; padding: 12px 14px; border: 1px solid #2e3342; border-radius: 9px; background-color: #1b1e28; font-size: 15px; font-weight: 600; cursor: pointer; }
+    .fimb:hover { border-color: #9aa1b5; }
+    .fimb img { width: 24px; height: 24px; margin-right: 12px; }
+    #btnMudarCortes { margin: 18px 0 0; color: #9aa1b5; text-decoration: underline; cursor: pointer; }
+    .usados { display: flex; flex-direction: row; margin: 0 0 12px; }
+    .usado { flex: 1; display: flex; flex-direction: row; align-items: center; justify-content: center; margin-right: 7px; padding: 8px 3px; border: 1px solid #9aa1b5; border-radius: 19px; background-color: #1b1e28; font-size: 12px; font-weight: 600; color: #ffffff; text-align: center; cursor: pointer; }
+    .usado:last-child { margin-right: 0; }
+    .usado:hover { background-color: #252a38; }
+    .usado img { width: 17px; height: 17px; margin-right: 5px; flex-shrink: 0; }
+    .ed-lin { flex-wrap: wrap; }
+    .ed-lin .rt { flex: 1 1 110px; }
+    #popup { margin: 10px 0 4px; border: 1px solid #4d92f0; border-radius: 8px; background-color: #1b1e28; }
+    .btn-cor { border-radius: 6px; border: 1px solid #2e3342; padding: 9px 6px; }
+    .btn-cor.roxo { background-color: #3a3163; }
+    .btn-cor.laranja { background-color: #1b1e28; }
+    .cxAp, .cxPt { font-weight: 600; }
+    .tirar { background-color: transparent; color: #ff8a80; }
+    #listaLeg, #listaRev { background-color: #12141b; }
+    .ed-card { background-color: #1b1e28; border: 1px solid #2e3342; border-radius: 8px; }
+    .ed-btn { border-radius: 6px; background-color: #2a2f40; font-weight: 600; font-size: 13px; }
+    .ed-tit { font-size: 14px; font-weight: 600; }
+    .ed-item { border-radius: 6px; font-size: 13px; }
+    #abaPodcast.ativa { background-color: #ff6a2b; }
+    #pePodcast .bt { background-color: #ff6a2b; }
+    #Podcast .chip.on, #pePodcast .chip.on { background-color: #ff6a2b; border-color: #ff6a2b; color: #12141b; font-weight: 600; }
+    #Podcast .mais, #Podcast .controle span { color: #ff6a2b; }
+    #abaLegendas.ativa { background-color: #9a75ff; }
+    #peLegendas .bt { background-color: #9a75ff; }
+    #Legendas .chip.on, #peLegendas .chip.on { background-color: #9a75ff; border-color: #9a75ff; color: #12141b; font-weight: 600; }
+    #Legendas .mais, #Legendas .controle span { color: #9a75ff; }
+    #abaCriativos.ativa { background-color: #e07be8; }
+    #peCriativos .bt { background-color: #e07be8; }
+    #Criativos .chip.on, #peCriativos .chip.on { background-color: #e07be8; border-color: #e07be8; color: #12141b; font-weight: 600; }
+    #Criativos .mais, #Criativos .controle span { color: #e07be8; }
+    #abaVertical.ativa { background-color: #12a4a0; }
+    #peVertical .bt { background-color: #12a4a0; }
+    #Vertical .chip.on, #peVertical .chip.on { background-color: #12a4a0; border-color: #12a4a0; color: #12141b; font-weight: 600; }
+    #Vertical .mais, #Vertical .controle span { color: #12a4a0; }
+    #abaVirais.ativa { background-color: #ff5a4f; }
+    #peVirais .bt { background-color: #ff5a4f; }
+    #Virais .chip.on, #peVirais .chip.on { background-color: #ff5a4f; border-color: #ff5a4f; color: #12141b; font-weight: 600; }
+    #Virais .mais, #Virais .controle span { color: #ff5a4f; }
+    #abaSilencios.ativa { background-color: #eb608f; }
+    #peSilencios .bt { background-color: #eb608f; }
+    #Silencios .chip.on, #peSilencios .chip.on { background-color: #eb608f; border-color: #eb608f; color: #12141b; font-weight: 600; }
+    #Silencios .mais, #Silencios .controle span { color: #eb608f; }
+    #abaBuscar.ativa { background-color: #e0a100; }
+    #peBuscar .bt { background-color: #e0a100; }
+    #Buscar .chip.on, #peBuscar .chip.on { background-color: #e0a100; border-color: #e0a100; color: #12141b; font-weight: 600; }
+    #Buscar .mais, #Buscar .controle span { color: #e0a100; }
+    #abaExtras.ativa { background-color: #a5c93d; }
+    #peExtras .bt { background-color: #a5c93d; }
+    #Extras .chip.on, #peExtras .chip.on { background-color: #a5c93d; border-color: #a5c93d; color: #12141b; font-weight: 600; }
+    #Extras .mais, #Extras .controle span { color: #a5c93d; }
+    #abaAudio.ativa { background-color: #4d92f0; }
+    #peAudio .bt { background-color: #4d92f0; }
+    #Audio .chip.on, #peAudio .chip.on { background-color: #4d92f0; border-color: #4d92f0; color: #12141b; font-weight: 600; }
+    #Audio .mais, #Audio .controle span { color: #4d92f0; }
+    #abaEcad.ativa { background-color: #3fbf74; }
+    #peEcad .bt { background-color: #3fbf74; }
+    #Ecad .chip.on, #peEcad .chip.on { background-color: #3fbf74; border-color: #3fbf74; color: #12141b; font-weight: 600; }
+    #Ecad .mais, #Ecad .controle span { color: #3fbf74; }
+    #abaInicio.ativa { background-color: #e7e9f0; }
+    #abaAvancado.ativa { background-color: #9aa1b5; }
+    #peAvancado .bt { background-color: #9aa1b5; }
+    #Avancado .chip.on, #peAvancado .chip.on { background-color: #9aa1b5; border-color: #9aa1b5; color: #12141b; font-weight: 600; }
+    #Avancado .mais, #Avancado .controle span { color: #9aa1b5; }
+    .usado[data-uso="Podcast"] { border-color: #ff6a2b; }
+    .usado[data-uso="Legendas"] { border-color: #9a75ff; }
+    .usado[data-uso="Criativos"] { border-color: #e07be8; }
+    .usado[data-uso="Vertical"] { border-color: #12a4a0; }
+    .usado[data-uso="Virais"] { border-color: #ff5a4f; }
+    .usado[data-uso="Silencios"] { border-color: #eb608f; }
+    .usado[data-uso="Buscar"] { border-color: #e0a100; }
+    .usado[data-uso="Extras"] { border-color: #a5c93d; }
+    .usado[data-uso="Audio"] { border-color: #4d92f0; }
+    .usado[data-uso="Ecad"] { border-color: #3fbf74; }
+    .usado[data-uso="Avancado"] { border-color: #9aa1b5; }
+    #galeria .modelo.sel { border-color: #9a75ff; }
+    #Audio .topo span:last-child { color: #4d92f0; }
   </style>
 </head>
 <body>
-  <div class="marca">PODCAST <span>PRO</span> <small id="verPainel"></small></div>
   <div id="abas">
-    <div id="abaInicio" class="pill ativa">Início</div>
-    <div id="abaPodcast" class="pill">Podcast</div>
-    <div id="abaLegendas" class="pill">Legendas</div>
-    <div id="abaCriativos" class="pill">Criativos</div>
-    <div id="abaVertical" class="pill">Vertical</div>
-    <div id="abaVirais" class="pill">Virais</div>
-    <div id="abaSilencios" class="pill">Silêncios</div>
-    <div id="abaBuscar" class="pill">Buscar</div>
-    <div id="abaExtras" class="pill">Zoom e Capítulos</div>
-    <div id="abaEcad" class="pill">ECAD</div>
-    <div id="abaAvancado" class="pill">Avançado</div>
+    <div id="abaInicio" class="pill" title="Início" data-nome="Início"><img class="normal" src="http://127.0.0.1:8765/painel/img/ic_Inicio.png" /><img class="aceso" src="http://127.0.0.1:8765/painel/img/ic_Inicio_on.png" /></div>
+    <div id="abaPodcast" class="pill" title="Podcast" data-nome="Podcast"><img class="normal" src="http://127.0.0.1:8765/painel/img/ic_Podcast.png" /><img class="aceso" src="http://127.0.0.1:8765/painel/img/ic_Podcast_on.png" /></div>
+    <div id="abaLegendas" class="pill" title="Legendas" data-nome="Legendas"><img class="normal" src="http://127.0.0.1:8765/painel/img/ic_Legendas.png" /><img class="aceso" src="http://127.0.0.1:8765/painel/img/ic_Legendas_on.png" /></div>
+    <div id="abaCriativos" class="pill" title="Criativos" data-nome="Criativos"><img class="normal" src="http://127.0.0.1:8765/painel/img/ic_Criativos.png" /><img class="aceso" src="http://127.0.0.1:8765/painel/img/ic_Criativos_on.png" /></div>
+    <div id="abaVertical" class="pill" title="Vertical" data-nome="Vertical"><img class="normal" src="http://127.0.0.1:8765/painel/img/ic_Vertical.png" /><img class="aceso" src="http://127.0.0.1:8765/painel/img/ic_Vertical_on.png" /></div>
+    <div id="abaVirais" class="pill" title="Virais" data-nome="Virais"><img class="normal" src="http://127.0.0.1:8765/painel/img/ic_Virais.png" /><img class="aceso" src="http://127.0.0.1:8765/painel/img/ic_Virais_on.png" /></div>
+    <div id="abaSilencios" class="pill" title="Silêncios" data-nome="Silêncios"><img class="normal" src="http://127.0.0.1:8765/painel/img/ic_Silencios.png" /><img class="aceso" src="http://127.0.0.1:8765/painel/img/ic_Silencios_on.png" /></div>
+    <div id="abaBuscar" class="pill" title="Buscar" data-nome="Buscar"><img class="normal" src="http://127.0.0.1:8765/painel/img/ic_Buscar.png" /><img class="aceso" src="http://127.0.0.1:8765/painel/img/ic_Buscar_on.png" /></div>
+    <div id="abaExtras" class="pill" title="Zoom e Capítulos" data-nome="Zoom e Capítulos"><img class="normal" src="http://127.0.0.1:8765/painel/img/ic_Extras.png" /><img class="aceso" src="http://127.0.0.1:8765/painel/img/ic_Extras_on.png" /></div>
+    <div id="abaAudio" class="pill" title="Limpar áudio" data-nome="Limpar áudio"><img class="normal" src="http://127.0.0.1:8765/painel/img/ic_Audio.png" /><img class="aceso" src="http://127.0.0.1:8765/painel/img/ic_Audio_on.png" /></div>
+    <div id="abaEcad" class="pill" title="ECAD" data-nome="ECAD"><img class="normal" src="http://127.0.0.1:8765/painel/img/ic_Ecad.png" /><img class="aceso" src="http://127.0.0.1:8765/painel/img/ic_Ecad_on.png" /></div>
+    <div id="abaAvancado" class="pill" title="Ajustes" data-nome="Ajustes"><img class="normal" src="http://127.0.0.1:8765/painel/img/ic_Avancado.png" /><img class="aceso" src="http://127.0.0.1:8765/painel/img/ic_Avancado_on.png" /></div>
   </div>
+  <div id="topo"><div><img id="logoTopo" src="http://127.0.0.1:8765/painel/img/logo_topo.png" /></div><div id="verPainel"></div><div id="btnAjuda" title="Como usar">?</div></div>
+  <div id="conteudo">
+  <div id="popup"><div class="pt" id="popTitulo"></div><div class="px" id="popTexto"></div><div id="popBotoes"></div></div>
 
-  <div id="carregando" style="display:none">
-    <div id="carregandoTrilho"><div id="carregandoBarra"></div></div>
-    <div id="carregandoTexto"></div>
-    <div id="btnParar" class="mini" style="display:none">&#9209; Parar esta ação</div>
-  </div>
-
-  <!-- trecho: usado por Legendas e Vertical -->
-  <div id="blocoTrecho" style="display:none">
-    <h2>Trecho do podcast</h2>
-    <div class="linha">
-      <div>
-        <label for="estInicio">Início (min:seg)</label>
-        <input id="estInicio" type="text" value="0:00" />
-      </div>
-      <div>
-        <label for="estFim">Fim (min:seg)</label>
-        <input id="estFim" type="text" value="1:00" />
-      </div>
-    </div>
-    <div class="dica">Tempo da sequência (como está na timeline). Até 3 minutos por vez.</div>
-  </div>
-
-  <!-- INÍCIO -->
-  <div id="Inicio" class="aba visivel">
-    <h2>O que você quer fazer?</h2>
+  <div id="Inicio" class="aba">
+    <div id="maisUsados" style="display:none"><h2>Mais usados</h2><div id="maisLista" class="usados"></div><h2>Tudo</h2></div>
     <div class="grade">
-      <div class="card" data-aba="Podcast"><div class="ic">🎙</div><div class="t">Podcast</div><div class="d">Sincroniza e troca de câmera sozinho</div></div>
-      <div class="card" data-aba="Legendas"><div class="ic">✨</div><div class="t">Legendas</div><div class="d">Legendas animadas, com revisão do texto</div></div>
-      <div class="card" data-aba="Vertical"><div class="ic">📱</div><div class="t">Vertical</div><div class="d">9:16, 4:5 ou 1:1 seguindo o rosto</div></div>
-      <div class="card" data-aba="Virais"><div class="ic">🔥</div><div class="t">Virais</div><div class="d">Acha os melhores trechos para Reels</div></div>
-      <div class="card" data-aba="Silencios"><div class="ic">✂</div><div class="t">Silêncios</div><div class="d">Tira as pausas, com prévia</div></div>
-      <div class="card" data-aba="Criativos"><div class="ic">🎨</div><div class="t">Criativos</div><div class="d">Frase em tela cheia sobre imagem</div></div>
-      <div class="card" data-aba="Buscar"><div class="ic">🔍</div><div class="t">Buscar</div><div class="d">Monta só os trechos de um assunto</div></div>
-      <div class="card" data-aba="Extras"><div class="ic">🔎</div><div class="t">Zoom e Capítulos</div><div class="d">Zoom nos cortes e capítulos do YouTube</div></div>
-      <div class="card" data-aba="Ecad"><div class="ic">🎵</div><div class="t">ECAD</div><div class="d">Lista das trilhas usadas, pronta para o ECAD</div></div>
-    </div>
+<div class="card" data-aba="Podcast"><div class="dentro"><img src="http://127.0.0.1:8765/painel/img/ic_Podcast_g.png" /><div class="nome">Podcast</div></div></div>
+<div class="card" data-aba="Legendas"><div class="dentro"><img src="http://127.0.0.1:8765/painel/img/ic_Legendas_g.png" /><div class="nome">Legendas</div></div></div>
+<div class="card" data-aba="Criativos"><div class="dentro"><img src="http://127.0.0.1:8765/painel/img/ic_Criativos_g.png" /><div class="nome">Criativos</div></div></div>
+<div class="card" data-aba="Vertical"><div class="dentro"><img src="http://127.0.0.1:8765/painel/img/ic_Vertical_g.png" /><div class="nome">Vertical</div></div></div>
+<div class="card" data-aba="Virais"><div class="dentro"><img src="http://127.0.0.1:8765/painel/img/ic_Virais_g.png" /><div class="nome">Virais</div></div></div>
+<div class="card" data-aba="Silencios"><div class="dentro"><img src="http://127.0.0.1:8765/painel/img/ic_Silencios_g.png" /><div class="nome">Silêncios</div></div></div>
+<div class="card" data-aba="Buscar"><div class="dentro"><img src="http://127.0.0.1:8765/painel/img/ic_Buscar_g.png" /><div class="nome">Buscar</div></div></div>
+<div class="card" data-aba="Extras"><div class="dentro"><img src="http://127.0.0.1:8765/painel/img/ic_Extras_g.png" /><div class="nome">Zoom e Capítulos</div></div></div>
+<div class="card" data-aba="Audio"><div class="dentro"><img src="http://127.0.0.1:8765/painel/img/ic_Audio_g.png" /><div class="nome">Limpar áudio</div></div></div>
+<div class="card" data-aba="Ecad"><div class="dentro"><img src="http://127.0.0.1:8765/painel/img/ic_Ecad_g.png" /><div class="nome">ECAD</div></div></div>
+<div class="card" data-aba="Avancado"><div class="dentro"><img src="http://127.0.0.1:8765/painel/img/ic_Avancado_g.png" /><div class="nome">Ajustes</div></div></div>
+</div>
   </div>
 
-  <!-- PODCAST -->
   <div id="Podcast" class="aba">
-    <h2>Podcast multicâmera</h2>
-    <div id="popup"><div class="pt" id="popTitulo"></div><div class="px" id="popTexto"></div><div id="popBotoes"></div></div>
-    <div class="passos"><div class="on">1. Pessoas e câmeras</div><div class="on">2. Ritmo</div><div class="on">3. Montar</div></div>
-    <div class="dica">Sincroniza as câmeras com o áudio dos microfones e troca de câmera para quem está falando. Nada é apagado: as câmeras não usadas ficam desativadas.</div>
-
-    <div id="menuPartic" class="menu"><span id="setaPartic">▸</span> Selecionar participantes e apresentador</div>
-    <div id="corpoPartic" style="display:none">
-    <div class="dica">Escreva o nome de cada pessoa na caixa, escolha o vídeo (V1, V2...) e o áudio (A1, A2...) como estão na timeline. As caixas douradas são dos apresentadores; as roxas, dos participantes. Use o + para adicionar mais. Deixe o áudio em "Automático": o painel analisa todas as trilhas, ignora ambiente das câmeras, efeitos e trilhas vazias, e escolhe os microfones (ou a trilha master). Se não tiver certeza, pergunta. Nada é apagado: o que não for usado só fica silenciado.</div>
-    <div class="pessoa cab"><span>Nome</span><span>Vídeo</span><span>Áudio</span></div>
-    <div id="listaApres"></div>
-    <div id="btnMaisApres" class="mais ouro">+</div>
-    <div id="listaPart"></div>
-    <div id="btnMaisPart" class="mais lar">+</div>
-    <label class="rot" for="pGeral">Selecionar câmera geral</label>
-    <select id="pGeral"><option value="V1" selected>V1</option><option value="V2">V2</option><option value="V3">V3</option></select>
-    <label class="rot" for="pPrior">Priorizar imagem do apresentador</label>
-    <select id="pPrior">
-      <option value="0" selected>Normal</option>
-      <option value="1">Mais (reações curtas e câmera geral)</option>
-      <option value="2">Bastante</option>
-    </select>
-    <label class="rot" for="eqVol">Equalizar volume das vozes</label>
-    <select id="eqVol">
-      <option value="1" selected>Sim (todas no mesmo volume)</option>
-      <option value="0">Não</option>
-    </select>
-    <label class="rot" for="corrigirCam">Corrigir tremidas e movimentos bruscos da câmera</label>
-    <select id="corrigirCam">
-      <option value="1">Sim (troca de câmera no momento ruim; deixa a montagem bem mais lenta)</option>
-      <option value="0" selected>Não (mais rápido)</option>
-    </select>
-    <label class="rot" for="sensCam">Sensibilidade da correção</label>
-    <select id="sensCam">
-      <option value="baixa">Baixa (só erros grandes)</option>
-      <option value="media" selected>Média</option>
-      <option value="alta">Alta (pega até pequenas tremidas)</option>
-    </select>
-    <div id="btnConcluirPartic" class="pb-ok">✔ Concluir</div>
-    </div>
-    <label class="rot" for="pOnde">Onde montar</label>
-    <select id="pOnde">
-      <option value="sequencia" selected>Na sequência aberta (cópia dela: mesmo tamanho, seus trechos, áudio e efeitos)</option>
-      <option value="brutos">A partir dos arquivos brutos (sequência nova do tamanho do vídeo)</option>
-    </select>
-    <div class="dica">Na sequência aberta: marque In/Out ou selecione clipes para montar só aquele trecho.</div>
-    <label class="rot" for="pRitmo">Ritmo dos cortes</label>
-    <select id="pRitmo">
+    <div id="seqAberta" class="seq falta"><div class="bola"></div><div class="seqt"><div id="seqRotulo"></div><div id="seqNome"></div></div></div>
+    <div id="fimPodcast" style="display:none"><div class="fimok">✓</div><div class="fimt">Podcast montado!</div><div id="fimTexto"></div><div class="fimq">O que você quer fazer agora?</div>
+    <div class="fimb" data-ir="Legendas"><img src="http://127.0.0.1:8765/painel/img/ic_Legendas.png" /><div>Colocar legendas</div></div><div class="fimb" data-ir="Vertical"><img src="http://127.0.0.1:8765/painel/img/ic_Vertical.png" /><div>Fazer o vertical</div></div><div class="fimb" data-ir="Virais"><img src="http://127.0.0.1:8765/painel/img/ic_Virais.png" /><div>Achar virais</div></div>
+    <div id="btnMudarCortes">Mudar os cortes</div></div>
+    <div id="passos">
+    <div id="passo1" class="passo_"><div id="passoT1" class="ptopo"><div id="passoN1" class="pnum">1</div><div class="ptit">Quem aparece?<div id="passoR1" class="pres"></div></div><div id="passoM1" class="pmudar">Mudar</div></div>
+    <div id="passoC1" class="pcorpo"><div id="listaApres"></div><div id="listaPart"></div>
+    <div class="linha"><div id="btnMaisApres" class="mais">+ Apresentador</div><div id="btnMaisPart" class="mais">+ Participante</div></div>
+    <div class="gente geral"><img id="fotoGeral" class="foto" style="display:none" /><div class="lado"><div class="gtit">Câmera que mostra todos</div><div class="baixo"><div class="papel">Geral</div><select id="pGeral"><option value="V1" selected>V1</option><option value="V2">V2</option><option value="V3">V3</option></select></div></div></div>
+    <div id="btnPasso1" class="bt">Pronto, próximo</div></div></div>
+    <div id="passo2" class="passo_"><div id="passoT2" class="ptopo"><div id="passoN2" class="pnum">2</div><div class="ptit">Cortes calmos ou rápidos?<div id="passoR2" class="pres"></div></div><div id="passoM2" class="pmudar">Mudar</div></div>
+    <div id="passoC2" class="pcorpo"><div data-para="pRitmo"><div class="chip rit" data-v="calmo"><div class="rtexto"><div class="rnome">Calmo</div><div class="rdica">Troca pouco</div></div><div class="risc"><div class="r0"></div><div class="r1"></div></div></div><div class="chip rit" data-v="natural"><div class="rtexto"><div class="rnome">Natural</div><div class="rdica">Troca quando muda quem fala</div></div><div class="risc"><div class="r0"></div><div class="r1"></div><div class="r0"></div><div class="r1"></div></div></div><div class="chip rit" data-v="ritmado"><div class="rtexto"><div class="rnome">Ritmado</div><div class="rdica">Troca mais</div></div><div class="risc"><div class="r0"></div><div class="r1"></div><div class="r0"></div><div class="r1"></div><div class="r0"></div><div class="r1"></div></div></div><div class="chip rit" data-v="energetico"><div class="rtexto"><div class="rnome">Energético</div><div class="rdica">Troca bastante</div></div><div class="risc"><div class="r0"></div><div class="r1"></div><div class="r0"></div><div class="r1"></div><div class="r0"></div><div class="r1"></div><div class="r0"></div><div class="r1"></div><div class="r0"></div></div></div><div class="chip rit" data-v="hiperativo"><div class="rtexto"><div class="rnome">Hiperativo</div><div class="rdica">Troca o tempo todo</div></div><div class="risc"><div class="r0"></div><div class="r1"></div><div class="r0"></div><div class="r1"></div><div class="r0"></div><div class="r1"></div><div class="r0"></div><div class="r1"></div><div class="r0"></div><div class="r1"></div><div class="r0"></div><div class="r1"></div><div class="r0"></div><div class="r1"></div></div></div></div><select style="display:none" id="pRitmo">
       <option value="natural" selected>Natural (troca quando muda quem fala)</option>
       <option value="calmo">Calmo (planos longos: mín. 4 s, máx. 25 s)</option>
       <option value="ritmado">Ritmado (mín. 2,5 s, máx. 12 s)</option>
       <option value="energetico">Energético (mín. 1,5 s, máx. 7 s)</option>
       <option value="hiperativo">Hiperativo (mín. 1 s, máx. 4 s)</option>
+    </select><div id="btnPasso2" class="bt">Pronto, próximo</div></div></div>
+    <div id="passo3" class="passo_"><div id="passoT3" class="ptopo"><div id="passoN3" class="pnum">3</div><div class="ptit">Montar<div id="passoR3" class="pres"></div></div><div id="passoM3" class="pmudar">Mudar</div></div>
+    <div id="passoC3" class="pcorpo"><div id="podTrechoCaixa"><div id="podTrecho" class="chips dois"><div class="chip on" data-v="seq">Vídeo todo</div><div class="chip" data-v="inout">Só um pedaço</div></div><div id="podTrechoInfo" class="dica"></div></div>
+    <div class="dica">Vou fazer uma sequência nova com os cortes. A sua original não muda.</div>
+    <div id="btnPodcastTudo" class="bt grande">Montar podcast</div></div></div>
+    </div>
+    <div id="menuPodOp" class="menu"><span id="setaPodOp">▸</span> Mais opções</div>
+    <div id="corpoPodOp" style="display:none">
+    <h2>Microfones</h2><div id="listaMic" class="caixa"></div>
+    <div class="dica">"Automático" acha o microfone de cada pessoa sozinho.</div>
+    <h2>Onde montar</h2><select id="pOnde">
+      <option value="sequencia" selected>Numa cópia da sequência aberta</option>
+      <option value="brutos">Do zero, com os arquivos brutos</option>
     </select>
-    <div class="dica">O máximo faz um plano longo passar rápido pela câmera geral (como um plano de reação) e voltar.</div>
-    <div id="btnPodcastTudo" class="cartao"><div class="ico">🎙</div><div class="tx"><div class="t1">Montar podcast completo</div><div class="t2">Alterna as câmeras sozinho</div></div></div>
-    <div class="aviso">Antes: abra a sequência original, com as câmeras no vídeo e os microfones no áudio.</div>
-    <div id="btnBuracos" class="cartao"><div class="ico">🩹</div><div class="tx"><div class="t1">Corrigir buracos (frames pretos)</div><div class="t2">Acha trechos sem imagem e tapa com a câmera do trecho anterior</div></div></div>
+    <h2>Cortes e som</h2><div class="caixa">
+<div class="op"><span>Prioridade do apresentador</span><select id="pPrior">
+      <option value="0" selected>Normal</option>
+      <option value="1">Mais</option>
+      <option value="2">Bastante</option>
+    </select></div>
+<div class="op"><span>Igualar volume das vozes</span><select id="eqVol">
+      <option value="1" selected>Sim</option>
+      <option value="0">Não</option>
+    </select></div>
+<div class="op"><span>Corrigir câmera tremida</span><select id="corrigirCam">
+      <option value="1">Sim (bem mais lento)</option>
+      <option value="0" selected>Não</option>
+    </select></div>
+<div class="op"><span>Sensibilidade da correção</span><select id="sensCam">
+      <option value="baixa">Baixa</option>
+      <option value="media" selected>Média</option>
+      <option value="alta">Alta</option>
+    </select></div>
+</div>
+    <h2>Ferramentas</h2>
+    <div id="btnBuracos" class="mini">Corrigir frames pretos</div>
+    <div class="dica">Tapa trechos sem imagem com a câmera do trecho anterior.</div>
+    </div>
   </div>
 
-  <!-- LEGENDAS -->
   <div id="Legendas" class="aba">
-    <h2>Estilo da legenda</h2>
+    <div class="seg" data-grupo="leg"><div class="chip" data-parte="criar">Criar</div><div class="chip" data-parte="editar">Editar</div></div><div class="parte" data-grupo="leg" data-parte="criar">
+<div id="revisao">
+      <div class="ed-tit" style="font-weight:700;color:#fff;margin-bottom:4px">Revise o texto das legendas</div>
+      <div class="dica">Corrija o que precisar. As frases com borda vermelha têm palavras que o programa ouviu com pouca certeza.</div>
+      <div id="listaRev"></div>
+      <div class="duplo"><div id="btnRevOk" class="btn-cor roxo">✔ Criar as legendas</div><div id="btnRevCancelar" class="btn-cor laranja">Cancelar</div></div>
+    </div>
+    <h2>Estilo</h2>
     <div id="galeria"></div>
-    <div id="btnCriarEstilo" class="mini">🎨 Criar / editar estilo</div>
+    <div id="btnCriarEstilo" class="mini">Criar ou editar estilo</div>
     <div id="criador" style="display:none"></div>
     <select id="estEstilo" style="display:none">
-      <option value="aleatorio" selected>Aleatório (mistura)</option>
-      <option value="Bold">Bold</option>
-      <option value="Classic">Classic</option>
-      <option value="Film">Film</option>
-      <option value="Modern">Modern</option>
-      <option value="Simple">Simple</option>
-      <option value="Criativo 1">Criativo 1</option>
-      <option value="Criativo 2">Criativo 2</option>
-      <option value="Criativo 3">Criativo 3</option>
-      <option value="Criativo 4">Criativo 4</option>
+      <option value="Editorial dourado" data-frase="1" selected>Editorial dourado</option>
+      <option value="Centro amarelo" data-frase="1">Centro amarelo</option>
+      <option value="Palavra gigante" data-frase="1">Palavra gigante</option>
+      <option value="Degraus" data-frase="1">Degraus</option>
+      <option value="Cursiva amarela" data-frase="1">Cursiva amarela</option>
+      <option value="Bloco esquerda" data-frase="1">Bloco esquerda</option>
+      <option value="Bloco direita" data-frase="1">Bloco direita</option>
+      <option value="Escada cursiva" data-frase="1">Escada cursiva</option>
+      <option value="Pop turquesa" data-frase="1">Pop turquesa</option>
+      <option value="Laranja" data-frase="1">Laranja</option>
+      <option value="Laranja cursiva" data-frase="1">Laranja cursiva</option>
+      <option value="Alerta vermelho" data-frase="1">Alerta vermelho</option>
+      <option value="Encaixe" data-frase="1">Encaixe</option>
+      <option value="Tarjas coloridas" data-frase="1">Tarjas coloridas</option>
+      <option value="Criativo 1">Modelo 1</option>
+      <option value="Criativo 2">Modelo 2</option>
+      <option value="Criativo 3">Modelo 3</option>
+      <option value="Criativo 4">Modelo 4</option>
     </select>
-    <label class="rot" for="legDestaque">Destacar a palavra que está sendo falada</label>
-    <select id="legDestaque">
+    <h2>Trecho</h2><div id="legTrecho" class="chips"><div class="chip on" data-v="seq">Sequência inteira</div><div class="chip" data-v="inout">Só o In/Out</div></div>
+<div class="dica">In/Out é o trecho marcado na timeline: tecla I no começo e tecla O no fim.</div>
+<h2>Opções</h2><div class="caixa">
+<div class="op" id="opDestaque"><span>Destacar a palavra falada</span><select id="legDestaque">
       <option value="">Não</option>
       <option value="255,214,0" selected>Amarelo</option>
       <option value="0,230,120">Verde</option>
       <option value="255,106,43">Laranja</option>
       <option value="255,60,200">Rosa</option>
       <option value="80,200,255">Azul</option>
-    </select>
-    <label class="rot" for="legRevisar">Revisar o texto antes de criar</label>
-    <select id="legRevisar">
-      <option value="1" selected>Sim (mostra todas as frases para corrigir)</option>
-      <option value="0">Não (cria direto)</option>
-    </select>
-    <div id="revisao">
-      <div class="ed-tit" style="font-weight:700;color:#fff;margin-bottom:4px">Revise o texto das legendas</div>
-      <div class="dica">Corrija o que precisar. As frases com borda vermelha têm palavras que o programa ouviu com pouca certeza. Para corrigir sempre do mesmo jeito (nomes, termos), use o Dicionário em Avançado.</div>
-      <div id="listaRev"></div>
-      <div class="duplo"><div id="btnRevOk" class="btn-cor roxo">✔ Criar as legendas</div><div id="btnRevCancelar" class="btn-cor laranja">Cancelar</div></div>
+    </select></div>
+<div class="op"><span>Revisar o texto antes</span><select id="legRevisar">
+      <option value="1" selected>Sim</option>
+      <option value="0">Não</option>
+    </select></div>
+</div>
+    <div id="dicaForte" class="dica" style="display:none">Neste modelo a palavra forte é escolhida sozinha. Para escolher você, escreva *assim* na revisão.</div>
+    <div id="menuLegAv" class="menu"><span id="setaLegAv">▸</span> Dicionário e mais opções</div>
+    <div id="corpoLegAv" style="display:none">
+    <label for="dicLeg">Dicionário (uma troca por linha: errado = certo)</label>
+    <textarea id="dicLeg" rows="4" style="width:100%;box-sizing:border-box;background:#15151c;color:#eee;border:1px solid #3a3a48;border-radius:8px;padding:6px;font-size:12px" placeholder="renato = Renato&#10;terapia do amor = Terapia do Amor"></textarea>
+    <div class="dica">Vale para todas as legendas novas. Fica guardado neste computador.</div>
+    <div id="btnOrganizarLeg" class="mini">Organizar legendas no projeto</div>
+    <div id="msgOrgLeg" class="dica">Coloca as legendas numa pasta só e tira do projeto as antigas que não estão mais em uso.</div>
+    <div id="btnEscolherMogrt" class="mini">Usar um modelo do Premiere (arquivo .mogrt)</div>
+    <label for="estAudio">Trilha de áudio da fala</label>
+    <select id="estAudio"><option value="auto" selected>Automática (1ª com áudio)</option><option value="0">A1</option><option value="1">A2</option><option value="2">A3</option><option value="3">A4</option><option value="4">A5</option><option value="5">A6</option><option value="6">A7</option><option value="7">A8</option></select>
+    <label for="estAjuste">Ajuste de tempo das legendas (segundos)</label>
+    <input id="estAjuste" type="text" value="0.3" />
+    <div class="dica">Se a legenda aparece antes da fala, aumente (0.5, 0.8...).</div>
     </div>
-    <div id="btnLegSeq" class="cartao"><div class="ico">✨</div><div class="tx"><div class="t1">LEGENDAR SEQUÊNCIA COMPLETA</div><div class="t2">Do começo ao fim da sequência</div></div></div>
-    <div id="btnLegInOut" class="cartao"><div class="ico">✂️</div><div class="tx"><div class="t1">LEGENDAR IN/OUT</div><div class="t2">Só entre os pontos In e Out</div></div></div>
-    <div class="titulo-destaque">✏️ EDITAR LEGENDAS</div>
-    <div class="sub-destaque">Clique numa legenda Criativo na timeline e escolha o que editar.</div>
+</div>
+<div class="parte" data-grupo="leg" data-parte="editar">
+<div class="dica" style="margin-bottom:8px">Clique na timeline numa legenda feita aqui e escolha o que editar.</div>
     <div class="duplo">
-      <div id="btnLerLeg" class="btn-cor roxo">✏️ Legenda selecionada</div>
-      <div id="btnLerTodas" class="btn-cor laranja">📝 Todas as legendas</div>
+      <div id="btnLerLeg" class="btn-cor roxo">Legenda selecionada</div>
+      <div id="btnLerTodas" class="btn-cor laranja">Todas as legendas</div>
     </div>
     <div id="areaUma" style="display:none">
       <textarea id="txtEditLeg" rows="3" style="width:100%;box-sizing:border-box;margin:8px 0 6px;background:#15151c;color:#eee;border:1px solid #3a3a48;border-radius:8px;padding:6px;font-size:13px"></textarea>
@@ -364,170 +469,153 @@
       <div id="msgEditLeg" class="dica"></div>
     </div>
     <div id="areaTodas" style="display:none">
-      <div class="dica" style="margin-top:8px">Cada legenda com o seu tempo. Clique no tempo para ir até lá na timeline. Corrija o texto (pode passar palavras para a legenda vizinha) e aplique: só as alteradas são redesenhadas.</div>
+      <div class="dica" style="margin-top:8px">Clique no tempo para ir até a legenda. Só as alteradas são refeitas.</div>
       <div id="listaLeg"></div>
       <div id="btnAplicarTodas" class="mini">Aplicar as correções</div>
       <div id="msgTodasLeg" class="dica"></div>
     </div>
-    <div id="menuLegAv" class="menu"><span id="setaLegAv">▸</span> Avançado</div>
-    <div id="corpoLegAv" style="display:none">
-    <label for="dicLeg">Dicionário (uma troca por linha: errado = certo)</label>
-    <textarea id="dicLeg" rows="4" style="width:100%;box-sizing:border-box;background:#15151c;color:#eee;border:1px solid #3a3a48;border-radius:8px;padding:6px;font-size:12px" placeholder="renato = Renato&#10;terapia do amor = Terapia do Amor"></textarea>
-    <div class="dica">Vale para todas as legendas novas. Fica guardado neste computador.</div>
-    <div id="btnOrganizarLeg" class="mini">🗂 Organizar legendas no projeto</div>
-    <div id="msgOrgLeg" class="dica">Coloca as legendas numa pasta só e tira do projeto as antigas que não estão mais em uso.</div>
-    <div id="btnEscolherMogrt" class="mini">Escolher outro template (.mogrt)...</div>
-    <label for="estAudio">Trilha de áudio da fala</label>
-    <select id="estAudio"><option value="auto" selected>Automática (1ª com áudio)</option><option value="0">A1</option><option value="1">A2</option><option value="2">A3</option><option value="3">A4</option><option value="4">A5</option><option value="5">A6</option><option value="6">A7</option><option value="7">A8</option></select>
-    <label for="estAjuste">Ajuste de tempo das legendas (segundos)</label>
-    <input id="estAjuste" type="text" value="0.3" />
-    <div class="dica">Positivo = a legenda entra mais tarde. Negativo = entra mais cedo. Se ela aparece antes da fala, aumente (0.5, 0.8...).</div>
-    </div>
+    
+</div>
+
   </div>
 
-  <!-- VERTICAL -->
+  <div id="Criativos" class="aba">
+    <div class="dica">Uma frase animada sobre uma imagem, no trecho que você marcar.</div>
+    <div id="criativoCaixa"></div>
+  </div>
+
   <div id="Vertical" class="aba">
-    <h2>Versão vertical</h2>
-    <label class="rot" for="vFormato">Formato</label>
-    <select id="vFormato">
+    <h2>Formato</h2><div class="chips" data-para="vFormato"><div class="chip" data-v="1080x1920">9:16 Reels</div><div class="chip" data-v="1080x1350">4:5 Feed</div><div class="chip" data-v="1080x1080">1:1 Quadrado</div></div><select style="display:none" id="vFormato">
       <option value="1080x1920" selected>9:16 (Reels, Shorts, TikTok)</option>
       <option value="1080x1350">4:5 (feed do Instagram)</option>
       <option value="1080x1080">1:1 (quadrado)</option>
-    </select>
-    <label class="rot" for="vSeguir">Acompanhar o rosto</label>
-    <select id="vSeguir">
+    </select><h2>Acompanhar o rosto</h2><div class="chips" data-para="vSeguir"><div class="chip" data-v="parado">Parado</div><div class="chip" data-v="lento">Lento</div><div class="chip" data-v="normal">Normal</div><div class="chip" data-v="rapido">Rápido</div></div><select style="display:none" id="vSeguir">
       <option value="parado">Parado (enquadramento fixo em cada corte)</option>
       <option value="lento">Lento (movimento suave)</option>
       <option value="normal" selected>Normal</option>
       <option value="rapido">Rápido (segue cada movimento)</option>
-    </select>
-    <div class="dica">Cria uma sequência vertical com a câmera de quem fala, enquadrada no rosto. As 3 câmeras ficam em trilhas separadas e as não usadas ficam desativadas.</div>
-    <div id="btnVertSeq" class="cartao"><div class="ico">📱</div><div class="tx"><div class="t1">CONVERTER SEQUÊNCIA COMPLETA</div><div class="t2">Do começo ao fim da sequência, em 9:16</div></div></div>
-    <div id="btnVertInOut" class="cartao"><div class="ico">✂️</div><div class="tx"><div class="t1">CONVERTER IN/OUT</div><div class="t2">Só entre os pontos In e Out</div></div></div>
-    <div class="aviso">Antes: deixe ativa a sequência do podcast JÁ MONTADA (com os cortes e câmeras feitos). Os cortes são reaproveitados; só o enquadramento muda. Para o In/Out: cursor no começo e tecla I, cursor no fim e tecla O.</div>
-
+    </select><h2>Trecho</h2><div id="vertTrecho" class="chips"><div class="chip on" data-v="seq">Sequência inteira</div><div class="chip" data-v="inout">Só o In/Out</div></div>
+<div class="dica">In/Out é o trecho marcado na timeline: tecla I no começo e tecla O no fim.</div>
+<div class="aviso">Deixe aberta a sequência do podcast já montada, com os cortes de câmera feitos.</div>
   </div>
 
-  <!-- VIRAIS -->
   <div id="Virais" class="aba">
-    <h2>Trechos para viralizar (Instagram)</h2>
-    <div class="dica">Procura no que foi falado os momentos com mais chance de prender no Reels: começa com gancho, tem emoção, a ideia fecha. Se a transcrição ainda não existir, o painel faz sozinho (na primeira vez demora). Cada trecho ganha uma cor pela chance estimada: 🔴 91 a 100%, 🟠 61 a 90%, 🟣 abaixo disso. É uma estimativa automática: você decide.</div>
-    <div class="rt" style="font-size:14px;margin-top:8px">Duração dos cortes</div>
-    <div id="viralDur" style="display:flex;margin-bottom:6px"><div class="ed-btn" data-d="15-30" style="width:auto;margin-right:6px;padding-left:12px;padding-right:12px">Curtos 15–30 s</div><div class="ed-btn" data-d="30-60" style="width:auto;margin-right:6px;padding-left:12px;padding-right:12px;background-color:#4a3fa0">Médios 30–60 s</div><div class="ed-btn" data-d="60-90" style="width:auto;padding-left:12px;padding-right:12px">Longos 60–90 s</div></div>
-    <div id="btnViral" class="cartao"><div class="ico">🔥</div><div class="tx"><div class="t1">ACHAR TRECHOS PARA VIRALIZAR</div><div class="t2">Lista os melhores momentos, com nota</div></div></div>
+    <h2>Duração dos cortes</h2>
+    <div id="viralDur" class="chips"><div class="chip" data-d="15-30">15 a 30 s</div><div class="chip on" data-d="30-60">30 a 60 s</div><div class="chip" data-d="60-90">60 a 90 s</div></div>
+    <div class="dica">Procura na fala os momentos com gancho, emoção e ideia completa. Na primeira vez o programa transcreve o áudio, e isso demora.</div>
     <div id="viraisLista"></div>
+    <div id="menuYt" class="menu"><span id="setaYt">▸</span> Melhorar a nota com o YouTube</div>
+    <div id="corpoYt" style="display:none">
+    <div class="dica">Opcional. O programa compara os trechos com Shorts que deram certo. Para isso ele precisa de uma chave, que é grátis:
+1. Entre em console.cloud.google.com com a sua conta Google e crie um projeto.
+2. Em "APIs e serviços", abra a Biblioteca, procure "YouTube Data API v3" e clique em Ativar.
+3. Em Credenciais, clique em Criar credenciais > Chave de API. Copie e cole aqui.</div>
+    <div class="aviso" id="ytEstado">Sem referência ainda. A nota dos trechos usa só o texto.</div>
+    <label for="ytChave">Chave da API do YouTube (grátis)</label>
+    <input id="ytChave" type="text" placeholder="Cole aqui a chave (começa com AIza...)" />
+    <div id="btnYt" class="mini">Atualizar referência do YouTube</div>
+
+    </div>
   </div>
 
-  <!-- CRIATIVOS -->
-  <div id="Criativos" class="aba">
-    <h2>Criativos em tela cheia</h2>
-    <div class="dica">Marque o trecho na timeline (I e O), escolha uma imagem de fundo e escreva a frase. O plugin já pode escrever o que foi dito. Depois é só criar: o criativo entra na sequência nesse trecho.</div>
-    <div id="criativoCaixa"></div>
-  </div>
-
-  <!-- SILÊNCIOS -->
   <div id="Silencios" class="aba">
-    <h2>Cortar silêncios</h2>
-    <div id="btnUmClique" class="cartao" style="display:none"></div>
-    <div class="rt" style="font-size:13px;margin-top:4px">Ritmo</div>
-    <div id="silRitmos" class="chips"><div class="chip" data-r="calmo">Calmo</div><div class="chip on" data-r="ritmado">Ritmado</div><div class="chip" data-r="energetico">Energético</div></div>
-    <div id="btnSilPrevia" class="mini">👁 Prévia (quanto vai ser cortado, sem mexer em nada)</div>
-    <div id="btnCortarTudo" class="cartao"><div class="ico">✂</div><div class="tx"><div class="t1">Cortar silêncios</div><div class="t2">Remove as pausas e cria uma sequência nova</div></div></div>
-    <div class="aviso">Antes: deixe ativa a sequência com o vídeo que será cortado.</div>
-    <div id="menuSilAv" class="menu"><span id="setaSilAv">▸</span> Avançado</div>
-    <div id="corpoSilAv" style="display:none">
+    <h2>Ritmo</h2><div id="silRitmos" class="chips"><div class="chip" data-r="calmo">Calmo</div><div class="chip on" data-r="ritmado">Ritmado</div><div class="chip" data-r="energetico">Energético</div></div>
+    <div class="dica">Cria uma sequência nova, sem as pausas. A original não muda.</div>
+    <div id="menuSilAv" class="menu"><span id="setaSilAv">▸</span> Ajuste fino</div>
+    <div id="corpoSilAv" style="display:none"><div class="caixa" style="margin-top:8px">
     <div class="ajuste">
       <div class="topo">
-        <label>Limite de silêncio</label>
+        <label>Volume que conta como silêncio</label>
         <div class="controle">
           <div class="passo" id="limiteMenos">&#8722;</div>
           <span id="valLimite">-31 dB</span>
           <div class="passo" id="limiteMais">+</div>
         </div>
       </div>
-      <div class="dica">&#8722; mantém sons baixos. + corta mais.</div>
     </div>
     <div class="ajuste">
       <div class="topo">
-        <label>Silêncio mínimo</label>
+        <label>Pausa mínima para cortar</label>
         <div class="controle">
           <div class="passo" id="minimoMenos">&#8722;</div>
           <span id="valMinimo">0,50 s</span>
           <div class="passo" id="minimoMais">+</div>
         </div>
       </div>
-      <div class="dica">Pausas menores que isso não são cortadas.</div>
     </div>
     <div class="ajuste">
       <div class="topo">
-        <label>Respiro</label>
+        <label>Folga antes e depois da fala</label>
         <div class="controle">
           <div class="passo" id="respiroMenos">&#8722;</div>
           <span id="valRespiro">0,25 s</span>
           <div class="passo" id="respiroMais">+</div>
         </div>
       </div>
-      <div class="dica">Folga mantida em volta de cada fala.</div>
     </div>
-    </div>
+    </div><div class="dica">Volume: quanto mais perto de 0, mais coisa é cortada. Folga: quanto sobra de cada lado, para a fala não começar seca.</div></div>
   </div>
 
-  <!-- BUSCAR -->
   <div id="Buscar" class="aba">
-    <h2>Buscar por assunto</h2>
-    <div class="dica">Escreva o que você quer manter. O plugin procura nas falas do podcast e monta uma sequência só com esses trechos (com as 3 câmeras, como na aba Podcast).</div>
-    <label for="buscaTexto">O que você quer?</label>
-    <input id="buscaTexto" type="text" placeholder="exemplo: perdão, casamento" />
-    <div class="dica">Separe assuntos com vírgula. Use palavras que foram realmente faladas.</div>
-    <label for="buscaContexto">Quanto em volta de cada trecho?</label>
-    <select id="buscaContexto">
+    <h2>O que você quer achar?</h2><input id="buscaTexto" type="text" placeholder="exemplo: perdão, casamento" /><div class="dica">Separe assuntos com vírgula e use palavras que foram faladas.</div>
+<h2>Quanto pegar em volta</h2><div class="chips" data-para="buscaContexto"><div class="chip" data-v="curto">Só a frase</div><div class="chip" data-v="medio">Frase e vizinhas</div><div class="chip" data-v="longo">Trecho amplo</div></div><select style="display:none" id="buscaContexto">
       <option value="curto">Só a frase</option>
       <option value="medio" selected>Frase e vizinhas (recomendado)</option>
       <option value="longo">Trecho amplo</option>
     </select>
-    <div id="btnBuscar" class="cartao"><div class="ico">&#128269;</div><div class="tx"><div class="t1">Buscar trechos</div><div class="t2">Mostra o que foi encontrado</div></div></div>
-    <div id="btnBuscarMontar" class="mini">Montar sequência com esses trechos</div>
-    <div class="aviso">Antes: deixe a PODCAST ativa e faça a transcrição (aba Legendas, uma vez só).</div>
   </div>
 
-  <!-- ZOOM E CAPÍTULOS -->
   <div id="Extras" class="aba">
-    <h2>Zoom automático nos cortes</h2>
-    <div class="dica">Alterna um zoom leve a cada corte da trilha escolhida (estilo "jump zoom"), para vídeo de uma câmera só ficar mais dinâmico. Use depois de cortar os silêncios. O zoom cresce a partir do centro: funciona melhor com a pessoa no meio do quadro (vídeo horizontal). Ctrl+Z desfaz.</div>
-    <div class="linha">
+    <div class="seg" data-grupo="ext"><div class="chip" data-parte="zoom">Zoom nos cortes</div><div class="chip" data-parte="cap">Capítulos</div></div><div class="parte" data-grupo="ext" data-parte="zoom">
+<div class="linha">
       <div><label for="zTrilha">Trilha de vídeo</label>
         <select id="zTrilha"><option value="0" selected>V1</option><option value="1">V2</option><option value="2">V3</option><option value="3">V4</option></select></div>
       <div><label for="zForca">Zoom</label>
         <select id="zForca"><option value="110">Leve (110%)</option><option value="118" selected>Médio (118%)</option><option value="128">Forte (128%)</option></select></div>
     </div>
-    <div id="btnZoom" class="cartao"><div class="ico">🔎</div><div class="tx"><div class="t1">APLICAR ZOOM NOS CORTES</div><div class="t2">Na sequência ativa (ou só entre In e Out, se marcados)</div></div></div>
-    <div id="btnZoomTirar" class="mini">Tirar o zoom (com o mesmo nível escolhido acima)</div>
+    <div class="dica">Alterna um zoom leve a cada corte. Se houver um trecho marcado (teclas I e O), vale só nele.</div>
+</div>
+<div class="parte" data-grupo="ext" data-parte="cap">
+<div class="dica">Divide o podcast por assunto, marca na timeline e escreve a lista para a descrição do YouTube.</div>
+<textarea id="capTexto" style="display:none"></textarea>
+</div>
 
-    <h2>Capítulos do YouTube</h2>
-    <div class="dica">Divide o podcast por assunto, põe marcadores na sequência e escreve a lista para colar na descrição do YouTube. Usa a transcrição (se ainda não existir, o painel faz sozinho).</div>
-    <div id="btnCapitulos" class="cartao"><div class="ico">📖</div><div class="tx"><div class="t1">CRIAR CAPÍTULOS</div><div class="t2">Marcadores na timeline e lista para copiar</div></div></div>
-    <textarea id="capTexto" style="display:none"></textarea>
   </div>
 
-  <!-- ECAD -->
+  <div id="Audio" class="aba">
+    <div id="laInstalar" style="display:none">
+      <div class="dica">Tira ruído, música e drone de trás da fala. É preciso instalar uma única vez neste computador.</div>
+      <h2>Este computador</h2><div id="laPlaca" class="aviso"></div>
+      <h2>Instalar no disco</h2><select id="laDisco"></select>
+      <h2>Antes de começar</h2><div class="aviso">Serão baixados cerca de 5 GB. Feche programas pesados e deixe a internet ligada. Dá para continuar editando enquanto instala.</div>
+    </div>
+    <div id="laInstalando" style="display:none"><div id="laFase" class="aviso"></div><div id="laCancelar" class="mini">Cancelar a instalação</div></div>
+    <div id="laUso" style="display:none">
+      <h2>Trilha da fala</h2><select id="laTrilha"><option value="auto" selected>Automática (primeira com clipe)</option></select>
+      <h2>Mistura</h2><div id="laMistura" class="caixa"></div>
+      <h2>Equalizador</h2><div id="laEq" class="caixa"></div>
+      <h2>Voz</h2><div id="laVoz" class="caixa"></div>
+      <div id="laPadrao" class="mini">Voltar ao padrão</div>
+    </div>
+  </div>
+
   <div id="Ecad" class="aba">
-    <h2>ECAD das trilhas</h2>
-    <div class="dica">Lista as trilhas (arquivos com código tipo BRPJ...) das faixas de áudio da sequência ativa, na ordem em que entram, com o tempo usado.</div>
-    <label for="ecadPasta">Pasta</label>
-    <input id="ecadPasta" type="text" value="A:\AVID_GLOOKAST\14_TERAPIA_DO_AMOR\PR DANILO\ECADs" />
+    <div class="seg" data-grupo="ecad"><div class="chip" data-parte="lista">Lista</div><div class="chip" data-parte="planilha">Planilha</div></div><div class="parte" data-grupo="ecad" data-parte="lista">
+<label for="ecadPasta">Pasta</label>
+    <input id="ecadPasta" type="text" placeholder="Onde salvar" />
     <div id="btnEcadPasta" class="mini">Escolher pasta...</div>
     <label for="ecadNome">Título do arquivo</label>
     <input id="ecadNome" type="text" placeholder="Nome da sequência ativa" />
 
     <h2>Música sem código</h2>
-    <div class="dica">Música secular, trilha branca etc. (arquivo sem código no nome) só entra no ECAD se você marcar aqui.</div>
+    <div class="dica">Só entra no ECAD se você marcar aqui.</div>
     <div id="btnEcadSem" class="mini">Procurar áudios sem código</div>
     <div id="ecadSem"></div>
 
-    <div id="btnEcad" class="cartao"><div class="ico">🎵</div><div class="tx"><div class="t1">GERAR ECAD</div><div class="t2">Salva o .txt e abre</div></div></div>
-
-    <h2>Planilha de Programação Musical</h2>
-    <label for="ecadPrograma">Programa</label>
+    
+</div>
+<div class="parte" data-grupo="ecad" data-parte="planilha">
+<label for="ecadPrograma">Programa</label>
     <select id="ecadProgLista"></select>
     <input id="ecadPrograma" type="text" placeholder="Ex.: BALANÇO DE TERÇA" />
     <div class="linha"><div id="btnProgGuardar" class="mini" style="flex:1">+ Guardar na lista</div><div id="btnProgTirar" class="mini" style="flex:1">− Tirar da lista</div></div>
@@ -542,81 +630,64 @@
     <div class="dica">Áudio sem código marcado como música tem a classificação dele, lá em cima.</div>
     <input id="ecadClasseNova" type="text" placeholder="Nova classificação" />
     <div class="linha"><div id="btnClasseMais" class="mini" style="flex:1">+ Adicionar</div><div id="btnClasseMenos" class="mini" style="flex:1">− Tirar da lista a escolhida</div></div>
-    <div id="btnEcadPlanilha" class="cartao"><div class="ico">📊</div><div class="tx"><div class="t1">EXPORTAR PLANILHA</div><div class="t2">Salva o .xlsx no modelo do ECAD e abre</div></div></div>
+    
+</div>
+
   </div>
 
-  <!-- AVANÇADO -->
   <div id="Avancado" class="aba">
-    <h2>Sobre</h2>
+    <h2>Programa</h2>
     <div class="aviso" id="sobreTexto">PODCAST PRO</div>
-    <div id="btnBuscarAtual" class="mini">Verificar atualização online</div>
+    <div id="btnBuscarAtual" class="mini">Procurar atualização</div>
     <div id="msgAtual" class="dica"></div>
-    <div id="btnAtualizar" class="mini">Reiniciar programa local e recarregar painel</div>
-    <div class="dica">Depois de rodar um instalador novo, clique aqui para o programa local e o painel recarregarem.</div>
-
-    <h2>Referência do YouTube (Virais)</h2>
-    <div class="aviso" id="ytEstado">Sem referência ainda. A nota dos trechos usa só o texto.</div>
-    <label for="ytChave">Chave da API do YouTube (grátis)</label>
-    <input id="ytChave" type="text" placeholder="Cole aqui a chave (começa com AIza...)" />
-    <div id="btnYt" class="mini">Atualizar referência do YouTube</div>
-
-    <div id="menuAvTec" class="menu"><span id="setaAvTec">▸</span> Avançado</div>
-    <div id="corpoAvTec" style="display:none">
-    <h2>Mídia</h2>
-    <label for="caminho">Vídeo (deixe em branco para usar o da sequência ativa)</label>
-    <input id="caminho" type="text" placeholder="Usa o vídeo da sequência ativa" />
-    <div id="btnUsarSequencia" class="mini">Usar vídeo da sequência ativa</div>
-
-    <h2>Legendas simples (.srt)</h2>
-    <div class="linha">
-      <div>
-        <label for="modelo">Modelo</label>
-        <select id="modelo">
-          <option value="small" selected>small</option>
-          <option value="base">base</option>
-          <option value="medium">medium</option>
-        </select>
-      </div>
-      <div>
-        <label for="dispositivo">Processador</label>
-        <select id="dispositivo">
-          <option value="cpu" selected>CPU</option>
-          <option value="cuda">GPU (CUDA)</option>
-        </select>
-      </div>
-    </div>
-    <div id="btnLegendas" class="mini">Gerar legendas (.srt)</div>
-
-    <div style="display:none">
-    <h2>Testes e diagnóstico</h2>
-    <div id="btnPremiere" class="mini">Testar conexão com o Premiere</div>
-    <div id="btnPodcast" class="mini">Analisar podcast (só relatório)</div>
-    <div id="btnSilencios" class="mini">Detectar silêncios (só relatório)</div>
-    <div id="btnTesteCorte" class="mini">Testar corte (3 trechos)</div>
+    <div id="btnAtualizar" class="mini">Reiniciar o programa e recarregar</div>
+    <h2>Suporte</h2>
     <div id="btnDiagnostico" class="mini">Diagnóstico da sequência</div>
-    <div id="btnListaV3" class="mini">Listar clipes de V3</div>
-    <div id="btnSondaVertical" class="mini">Sondar recursos do recorte vertical</div>
-    <div id="btnSondar" class="mini">Listar recursos da API</div>
-    <div id="btnMetodos" class="mini">Listar comandos</div>
-    <div id="btnMogrtTeste" class="mini">Testar template de texto</div>
-    </div>
-    <h2>Legendas do podcast inteiro</h2>
-    <div class="dica">Transcreve o podcast todo (demora) e cria os arquivos .srt. Só precisa fazer uma vez.</div>
-    <div id="btnLegendasPodcast" class="mini">Transcrever o podcast (por palavra)</div>
-    <div class="aviso">Antes: deixe a sequência do podcast ativa.</div>
-    <div style="display:none">
-    <h2>Teste: modelo de legenda (projeto)</h2>
-    <div class="dica">Teste técnico: importa a sequência do arquivo C:\PODCAST_PRO\modelos\modelos_teste.prproj e coloca na timeline ativa, na posição do cursor.</div>
-    <div id="btnTesteModelo" class="mini">Testar importar modelo do projeto</div>
-    <div id="msgModelo" class="dica"></div>
-    </div>
-    </div>
+    <h2>Ordem das abas</h2>
+    <div class="dica">Arraste os ícones na lateral ou na tela inicial.</div>
+    <div id="btnOrdemPadrao" class="mini">Voltar à ordem original</div>
+  </div>
   </div>
 
-  <div class="dica" style="margin-top:14px">Informações</div>
-  <div id="status">Pronto. Escolha uma aba e clique no botão colorido.</div>
-
-  <div id="btnTopo" title="Voltar ao topo">&uarr;</div>
+  <div id="rodape">
+    <div id="carregando" style="display:none"><div id="carregandoTrilho"><div id="carregandoBarra"></div></div><div id="carregandoTexto"></div><div id="btnParar" class="mini" style="display:none">Parar esta ação</div></div>
+    <div id="peLegendas" class="pe"><div class="parte" data-grupo="leg" data-parte="criar">
+<div id="btnLegCriar" class="bt">Criar legendas</div>
+</div>
+</div>
+    <div id="peCriativos" class="pe"><div id="btnCriarCriativo" class="bt">Criar criativo</div></div>
+    <div id="peVertical" class="pe"><div id="btnVertCriar" class="bt">Converter</div></div>
+    <div id="peVirais" class="pe"><div id="btnViral" class="bt">Achar virais</div></div>
+    <div id="peSilencios" class="pe"><div id="btnSilPrevia" class="mini">Ver quanto vai ser cortado</div><div id="btnCortarTudo" class="bt">Cortar silêncios</div></div>
+    <div id="peBuscar" class="pe"><div id="btnBuscarMontar" class="mini">Montar sequência com os trechos achados</div><div id="btnBuscar" class="bt">Buscar na fala</div></div>
+    <div id="peExtras" class="pe"><div class="parte" data-grupo="ext" data-parte="zoom">
+<div id="btnZoomTirar" class="mini">Tirar o zoom</div><div id="btnZoom" class="bt">Aplicar zoom</div>
+</div>
+<div class="parte" data-grupo="ext" data-parte="cap">
+<div id="btnCapitulos" class="bt">Criar capítulos</div>
+</div>
+</div>
+    <div id="peAudio" class="pe"><div id="lePeInstalar" style="display:none"><div id="laBtnInstalar" class="bt">Instalar limpeza de áudio</div></div>
+    <div id="lePeUso" style="display:none">
+      <div id="laPlayer" style="display:none">
+        <div class="controle" style="margin-bottom:8px"><div id="laTocar" class="mini" style="margin:0">Tocar</div><sp-slider id="laPos" min="0" max="100" step="1" value="0"></sp-slider><span id="laTempo" style="min-width:36px">0:00</span></div>
+        <div class="chips" id="laQual"><div class="chip" data-v="original">Original</div><div class="chip on" data-v="limpo">Limpo</div></div>
+      </div>
+      <div id="laPrevia" class="mini">Gerar prévia do trecho marcado</div>
+      <div id="laColocar" class="bt">Colocar na timeline</div>
+    </div></div>
+    <div id="peEcad" class="pe"><div class="parte" data-grupo="ecad" data-parte="lista">
+<div id="btnEcad" class="bt">Gerar ECAD</div>
+</div>
+<div class="parte" data-grupo="ecad" data-parte="planilha">
+<div id="btnEcadPlanilha" class="bt">Exportar planilha</div>
+</div>
+</div>
+    <div id="status">Pronto.</div>
+    <div id="btnTentar" class="mini" style="display:none">Tentar de novo</div>
+    <div id="btnDetalhes" class="mini" style="display:none">Ver detalhes</div>
+    <div id="statusDet"></div>
+  </div>
 
   <script src="main.js"></script>
 </body>

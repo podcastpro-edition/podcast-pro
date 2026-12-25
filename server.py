@@ -70,7 +70,7 @@ def parar_tudo():
 
 HOST = "127.0.0.1"
 PORT = 8765
-VERSAO = "2.0.15"
+VERSAO = "2.2.0"
 URL_ATUALIZACAO = "https://raw.githubusercontent.com/podcastpro-edition/podcast-pro/main/"
 
 RE_START = re.compile(r"silence_start:\s*(-?[\d.]+)")
@@ -1349,6 +1349,36 @@ _TRAVA_HW = threading.Lock()
 _TRAVA_MODELO = threading.Lock()
 
 
+def foto_camera(caminho, t):
+    """Foto pequena de um instante do video, para reconhecer a camera no painel. Devolve o nome da imagem, ou "" se nao der."""
+    import hashlib, time
+    if not os.path.isfile(caminho):
+        return ""
+    st = os.stat(caminho)
+    # arquivo que esta so na nuvem (OneDrive): ler um quadro mandaria baixar o video inteiro
+    if getattr(st, "st_file_attributes", 0) & 0x441000:
+        return ""
+    pasta = os.path.join(_RAIZ, "painel", "img")
+    nome = "cam_" + hashlib.sha1(("%s|%d|%d|%.1f" % (caminho, st.st_size, st.st_mtime, t)).encode("utf-8")).hexdigest()[:16] + ".jpg"
+    destino = os.path.join(pasta, nome)
+    if os.path.isfile(destino):
+        return nome
+    for velha in os.listdir(pasta):  # as fotos antigas nao se acumulam
+        if re.fullmatch(r"cam_[0-9a-f]{16}\.jpg", velha) and time.time() - os.path.getmtime(os.path.join(pasta, velha)) > 7 * 86400:
+            try:
+                os.remove(os.path.join(pasta, velha))
+            except OSError:
+                pass
+    try:  # normalize e eq: o material em log sai lavado
+        subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-ss", "%.2f" % max(0.0, t), "-skip_frame", "nokey", "-i", caminho,
+                        "-an", "-frames:v", "1", "-vf", "scale=320:-2,normalize=smoothing=0:independence=0,eq=saturation=1.3", destino],
+                       capture_output=True, timeout=12)
+    except subprocess.TimeoutExpired:
+        if os.path.isfile(destino):
+            os.remove(destino)
+    return nome if os.path.isfile(destino) else ""
+
+
 def _modelo_rosto():
     """Caminho do detector de rostos com pontos do rosto (YuNet). Baixa uma vez do endereço das
     atualizações e confere a integridade. None se não der (aí o olhar usa o detector antigo)."""
@@ -2221,6 +2251,374 @@ ESTILOS_OVERLAY = {
 }
 
 
+# Legenda serifada do video de Natal (24/12): palavras entram com a fala, linhas desencontradas,
+# palavra forte gigante em italico dourado. O tamanho das linhas depende da frase, por isso nao usa "linhas" fixas.
+EDITORIAL = "Editorial dourado"
+_EDITORIAL_DEF = {"linhas": [{}], "modo": "editorial",
+                  "anim": {"entrada": "subir", "duracao": 0.30, "atraso": 0.09, "saida": "fade", "pilha": "normal", "curso": 0.012}}
+_PALAVRAS_FRACAS = set("""a o as os um uma uns umas de do da dos das em no na nos nas por pelo pela pelos pelas para pra pro com sem sob
+sobre entre ate e ou mas que se como quando onde porque pois ja nao sim eu tu ele ela eles elas nos voce voces me te lhe meu minha meus
+minhas seu sua seus suas teu tua dele dela deles delas isso isto aquilo esse essa esses essas este esta estes estas aquele aquela aqueles
+aquelas daquele daquela daqueles daquelas naquele naquela deste desta desse dessa neste nesta nesse nessa ao aos mais menos muito muita bem so tambem entao ai la aqui ali ser sou era foi sao estar estou esta estao estava tem ter tenho
+tinha vai vou vao ir ha fazer faz fez pode quer todo toda todos todas cada qual quem assim ainda depois antes agora nem num numa""".split())
+
+
+def _palavra_forte(palavras):
+    """Indices da palavra forte: as marcadas com *asteriscos* ou, sem marca, a mais longa que nao seja palavra de ligacao."""
+    import unicodedata
+    marcadas, dentro = [], False
+    for i, p in enumerate(palavras):
+        abre = dentro or p.startswith("*")
+        if abre:
+            marcadas.append(i)
+        dentro = abre and not p.rstrip(",.;:!?").endswith("*")
+    if marcadas:
+        fim = marcadas[0]
+        while fim + 1 in marcadas:
+            fim += 1
+        return marcadas[0], fim
+    limpas = [re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFD", p.lower()).encode("ascii", "ignore").decode()) for p in palavras]
+    notas = [(len(l) if l not in _PALAVRAS_FRACAS else len(l) / 10.0) + i * 0.3 for i, l in enumerate(limpas)]
+    k = notas.index(max(notas))
+    return k, k
+
+
+def _palavra_fraca(p):
+    import unicodedata
+    return re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFD", p.lower()).encode("ascii", "ignore").decode()) in _PALAVRAS_FRACAS
+
+
+def legendas_editorial(palavras):
+    """Divide a fala em frases curtas que fazem sentido sozinhas: respeita pontuacao e pausa, nao termina em
+    palavra de ligacao nem deixa palavra solta. Cada legenda fica ate 0,55 s depois da fala, sem invadir a proxima."""
+    grupos, atual = [], []
+    for p in palavras:
+        if atual and (atual[-1]["w"][-1:] in ".?!" or p["s"] - atual[-1]["e"] > 0.8 or p.get("quem") != atual[0].get("quem")):
+            grupos.append(atual)
+            atual = []
+        atual.append(p)
+    if atual:
+        grupos.append(atual)
+    pecas = []
+    for g in grupos:
+        def custo(i, j):  # legenda com as palavras i..j-1
+            q = g[i:j]
+            n = len(" ".join(x["w"] for x in q))
+            c = (n - 24) ** 2 / 60.0 + max(0, n - 36) * 5 + max(0.0, q[-1]["e"] - q[0]["s"] - 3.5) * 10
+            if j < len(g):
+                c += 12 if _palavra_fraca(q[-1]["w"]) else 0
+                c -= 6 if q[-1]["w"][-1:] in ",;:" else 0
+            return c + (8 if len(q) == 1 else 0)
+        melhor = [0.0] + [1e18] * len(g)
+        de = [0] * (len(g) + 1)
+        for j in range(1, len(g) + 1):
+            for i in range(max(0, j - 14), j):
+                c = melhor[i] + custo(i, j)
+                if c < melhor[j]:
+                    melhor[j], de[j] = c, i
+        j, cortes = len(g), []
+        while j:
+            cortes.append(g[de[j]:j])
+            j = de[j]
+        pecas += cortes[::-1]
+    saida = []
+    for k, q in enumerate(pecas):
+        fim = q[-1]["e"] + 0.55
+        if k + 1 < len(pecas):
+            fim = min(fim, pecas[k + 1][0]["s"])
+        saida.append((q[0]["s"], max(fim, q[0]["s"] + 0.05), " ".join(x["w"] for x in q)))
+    return saida
+
+
+def _sprites_editorial(texto, W, H):
+    """Uma imagem por palavra, na ordem da fala: [(imagem, cx, cy)]."""
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+    pasta = os.path.join(os.environ.get("WINDIR", "C:\\Windows"), "Fonts")
+    # Bodoni vem com o Office; sem ela usa a Georgia, que todo Windows tem
+    par = ("BOD_B.TTF", "BOD_I.TTF") if all(os.path.isfile(os.path.join(pasta, x)) for x in ("BOD_B.TTF", "BOD_I.TTF")) \
+        else ("georgiab.ttf", "georgiai.ttf")
+    tipos = {"N": (par[0], 112), "i": (par[1], 80), "G": (par[1], 215), "p": (par[0], 78)}
+    em_pe = H > W
+    K = min(W / 1080.0, 0.72 * H / 1080.0) if not em_pe else W / 1080.0 * min(1.0, H / W / 1.5)
+    pal = texto.split()
+    if not pal:
+        return []
+    a, b = _palavra_forte(pal)
+    pal = [p.replace("*", "") for p in pal]
+    pre, forte, pos = pal[:a], pal[a:b + 1], pal[b + 1:]
+    tam = lambda q: sum(len(p) + 1 for p in q)
+
+    def quebrar(tipo, q, limite):
+        saida, atual = [], []
+        for p in q:
+            if atual and tam(atual) + len(p) > limite:
+                saida.append((tipo, atual))
+                atual = []
+            atual.append(p)
+        return saida + ([(tipo, atual)] if atual else [])
+
+    linhas = []
+    if len(pre) >= 4 and tam(pre) > (18 if em_pe else 30):
+        n = c = 0
+        while n < len(pre) - 1 and c + len(pre[n]) <= 14 and n < 3:
+            c += len(pre[n]) + 1
+            n += 1
+        n = max(1, n)
+        linhas += [("N", pre[:n])] + quebrar("i", pre[n:], 26)
+    elif pre:
+        linhas.append(("N", pre))
+    if em_pe and len(forte) > 1 and tam(forte) > 14:
+        m = min(range(1, len(forte)), key=lambda i: abs(tam(forte[:i]) - tam(forte[i:])))
+        linhas += [("G", forte[:m]), ("G", forte[m:])]
+    else:
+        linhas.append(("G", forte))
+    linhas += quebrar("p", pos, 24)
+
+    bases, y, ant = [], 0, None
+    for tipo, _q in linhas:
+        if ant:
+            y += (168 if ant == "i" else 158) if tipo == "G" else 92 if ant == "G" else 88
+        bases.append(y * K)
+        ant = tipo
+    topo = H * (0.73 if em_pe else 0.787) - y * K / 2 + 40 * K
+    topo = min(topo, H * 0.955 - 45 * K - bases[-1])  # nao deixa a ultima linha sair do quadro
+    lado = 1 if len(texto) % 2 else -1  # frases alternam o lado do desencontro
+    sprites = []
+    for i, ((tipo, q), yb) in enumerate(zip(linhas, bases)):
+        q = q[:-1] + [q[-1].rstrip(",.;:") or q[-1]]
+        arq, em = tipos[tipo]
+        em *= K
+        medir = lambda t: ImageFont.truetype(os.path.join(pasta, arq), 200).getlength(t) * em / 200
+        espaco, largs = medir(" "), [medir(p) for p in q]
+        total = sum(largs) + espaco * (len(q) - 1)
+        cabe = W * 0.796 if em_pe else W * 0.625
+        if total > cabe:
+            k = cabe / total
+            em, espaco, largs, total = em * k, espaco * k, [l * k for l in largs], cabe
+        dx = 0 if len(linhas) == 1 else lado * (15 if tipo == "G" else -70 + 140 * i / (len(linhas) - 1)) * K
+        borda = W * 0.083
+        x = max(borda, min(W - borda - total, W / 2 - total / 2 + dx))
+        fonte = ImageFont.truetype(os.path.join(pasta, arq), max(8, int(round(em))))
+        m = int(em * 0.45 + 40 * K)
+        for p, l in zip(q, largs):
+            larg, alt = int(l) + 2 * m, int(em * 1.5) + 2 * m
+            linha_base = m + int(em * 1.05)
+            texto_img = Image.new("RGBA", (larg, alt), (0, 0, 0, 0))
+            ImageDraw.Draw(texto_img).text((m, linha_base), p, font=fonte, anchor="ls",
+                                           fill=(245, 200, 120, 255) if tipo == "G" else (255, 255, 255, 255))
+            mancha = Image.new("L", (larg, alt), 0)
+            ImageDraw.Draw(mancha).text((m, linha_base), p, font=fonte, anchor="ls", fill=255, stroke_width=max(1, int(6 * K)))
+            mancha = mancha.filter(ImageFilter.GaussianBlur(max(1, 13 * K))).point(lambda v: int(v * 0.66))
+            img = Image.new("RGBA", (larg, alt), (24, 8, 16, 0))
+            img.putalpha(mancha)
+            img.alpha_composite(texto_img)
+            sprites.append((img, x - m + larg / 2.0, topo + yb - linha_base + alt / 2.0))
+            x += l + espaco
+    return sprites
+
+
+_TURQUESA, _AMARELO, _LARANJA, _BRANCO = (22, 240, 220), (243, 245, 20), (255, 190, 30), (255, 255, 255)
+_VERMELHO, _PRETO = (255, 48, 48), (0, 0, 0)
+
+
+def _ln(tam, cor, letras, pos=("c", "c", 0), **k):
+    return dict(k, tam=tam, cor=cor, letras=letras, pos=pos)
+
+
+# Modelos em que a frase e' repartida entre linhas de tamanhos e cores diferentes.
+# tam: letra em px num video de 1080 de largura; letras: quantas cabem bem na linha; cor2: cor da 1a palavra;
+# pos: (meu lado, lado da linha anterior, distancia), com e=esquerda, c=centro, d=direita;
+# junto: na mesma altura da anterior; forte: linha da palavra forte; serifa: italico serifado; tarja: cor da caixa.
+MODELOS_FRASE = {
+    "Centro amarelo": ("subir", [
+        _ln(66, _BRANCO, 13, cor2=_TURQUESA), _ln(98, _AMARELO, 14, forte=True), _ln(88, _BRANCO, 9)]),
+    "Palavra gigante": ("digitar", [
+        _ln(62, _BRANCO, 5), _ln(74, _AMARELO, 6, ("d", "d", 0)),
+        _ln(150, _TURQUESA, 8, ("e", "d", 14), junto=True, forte=True), _ln(62, _BRANCO, 13, ("d", "d", 0))]),
+    "Degraus": ("subir", [
+        _ln(62, _BRANCO, 8), _ln(80, _TURQUESA, 17, ("e", "e", -80), forte=True), _ln(60, _BRANCO, 6, ("e", "e", 190)),
+        _ln(80, _AMARELO, 17, ("e", "e", 40))]),
+    "Cursiva amarela": ("desfocar", [
+        _ln(66, _BRANCO, 8), _ln(122, _BRANCO, 8, ("d", "c", 30), serifa=True), _ln(90, _AMARELO, 15, ("e", "e", 40), forte=True),
+        _ln(60, _BRANCO, 12, ("c", "c", 70))]),
+    "Bloco esquerda": ("desfocar", [
+        _ln(64, _BRANCO, 12), _ln(180, _BRANCO, 8, ("e", "e", 0), forte=True), _ln(128, _AMARELO, 10, ("e", "e", 0)),
+        _ln(74, _BRANCO, 9, ("e", "e", 0))]),
+    "Bloco direita": ("desfocar", [
+        _ln(104, _BRANCO, 8), _ln(170, _TURQUESA, 8, ("d", "d", 0), forte=True), _ln(64, _BRANCO, 6, ("d", "d", 0)),
+        _ln(98, _AMARELO, 13, ("d", "d", 0))]),
+    "Escada cursiva": ("desfocar", [
+        _ln(72, _BRANCO, 8, cor2=_TURQUESA), _ln(132, _AMARELO, 9, ("e", "d", -30), serifa=True, forte=True),
+        _ln(104, _BRANCO, 10, ("e", "c", 0))]),
+    "Pop turquesa": ("desfocar", [
+        _ln(64, _BRANCO, 7), _ln(92, _AMARELO, 7, ("e", "c", 0)), _ln(160, _TURQUESA, 8, ("d", "d", 60), forte=True),
+        _ln(64, _BRANCO, 8, ("c", "c", 60))]),
+    "Laranja": ("desfocar", [
+        _ln(62, _BRANCO, 13), _ln(112, _LARANJA, 7, ("e", "d", 16), junto=True, forte=True), _ln(92, _LARANJA, 9, ("e", "e", -60)),
+        _ln(58, _BRANCO, 16, ("d", "d", 90))]),
+    "Laranja cursiva": ("subir", [
+        _ln(66, _BRANCO, 6), _ln(126, _LARANJA, 8, ("e", "c", 0), serifa=True, forte=True), _ln(92, _TURQUESA, 13, ("e", "d", -90)),
+        _ln(66, _BRANCO, 10, ("e", "e", -190))]),
+    "Alerta vermelho": ("subir", [
+        _ln(70, _TURQUESA, 6), _ln(158, _BRANCO, 8, forte=True), _ln(104, _AMARELO, 8), _ln(90, _VERMELHO, 16)]),
+    "Encaixe": ("desfocar", [
+        _ln(110, _TURQUESA, 6), _ln(84, _BRANCO, 10, ("d", "d", 0)), _ln(144, _AMARELO, 7, ("e", "d", 0), forte=True),
+        _ln(84, _BRANCO, 11, ("e", "e", 0))]),
+    "Tarjas coloridas": ("pop", [
+        _ln(66, _BRANCO, 8, tarja=(150, 20, 215)), _ln(76, _PRETO, 7, ("e", "d", -10), tarja=(0, 220, 240)),
+        _ln(112, _AMARELO, 13, ("c", "e", 0), tarja=(245, 0, 215), forte=True, giro=4),
+        _ln(80, _BRANCO, 9, ("d", "d", -60), tarja=(12, 12, 12), giro=-3)]),
+}
+
+
+def _repartir_frase(palavras, linhas):
+    """Escolhe quais palavras vao em cada linha do modelo. Devolve [(indice da linha, inicio, fim)]."""
+    import itertools
+    n = len(palavras)
+    a, b = _palavra_forte(palavras)
+    marcada = any("*" in p for p in palavras)
+    F = next(i for i, l in enumerate(linhas) if l.get("forte"))
+    limpas = [p.replace("*", "") for p in palavras]
+    melhor = None
+    for k in range(1, min(n, len(linhas)) + 1):
+        for quais in itertools.combinations(range(len(linhas)), k):
+            if F not in quais:
+                continue
+            for cortes in itertools.combinations(range(1, n), k - 1):
+                lim = (0,) + cortes + (n,)
+                c = 5.0 * (len(linhas) - k)
+                for q, i, j in zip(quais, lim, lim[1:]):
+                    tam, alvo = len(" ".join(limpas[i:j])), linhas[q]["letras"]
+                    c += (max(0, tam - alvo) * 14.0 / alvo) ** 1.5 + max(0, alvo - tam) * 2.0 / alvo
+                    if j < n and _palavra_fraca(limpas[j - 1]) and j - i > 1:
+                        c += 9 if q == F else 3
+                    if q == F:
+                        c += 0 if i <= a and b < j else (1000 if marcada else 14)
+                        c += 25 if all(_palavra_fraca(p) for p in limpas[i:j]) else 0
+                        c += 3 * (j - i - (b - a + 1)) if i <= a and b < j else 0
+                if melhor is None or c < melhor[0]:
+                    melhor = (c, [(q, i, j) for q, i, j in zip(quais, lim, lim[1:])])
+    return melhor[1]
+
+
+def _sprites_frase(estilo, texto, W, H):
+    """Devolve ([(imagem, cx, cy)], [indice da palavra de cada imagem])."""
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+    if estilo == EDITORIAL:
+        sp = _sprites_editorial(texto, W, H)
+        return sp, list(range(len(sp)))
+    linhas = MODELOS_FRASE[estilo][1]
+    # shortcut: frase digitada a mao com mais de 24 palavras fica na ultima linha; dividir em duas legendas se incomodar
+    pal = texto.split()
+    if len(pal) > 24:
+        pal = pal[:23] + [" ".join(pal[23:])]
+    if not pal:
+        return [], []
+    pasta = os.path.join(os.environ.get("WINDIR", "C:\\Windows"), "Fonts")
+    italica = "BOD_I.TTF" if os.path.isfile(os.path.join(pasta, "BOD_I.TTF")) else "georgiai.ttf"
+    partes = _repartir_frase(pal, linhas)
+    pal = [p.replace("*", "") for p in pal]
+    em_pe = H > W
+    K = min(W / 1080.0, 0.72 * H / 1080.0) if not em_pe else W / 1080.0 * min(1.0, H / W / 1.5)
+
+    def montar(K):
+        saida, ant, y = [], None, 0.0
+        for q, i, j in partes:
+            l = linhas[q]
+            em = l["tam"] * K
+            fonte = ImageFont.truetype(os.path.join(pasta, italica if l.get("serifa") else "arialbd.ttf"), max(8, int(round(em))))
+            aperto = 0 if l.get("serifa") else -0.035 * em  # letras juntas, como no modelo de referencia
+            ps = [pal[k] for k in range(i, j)]
+            ps[-1] = ps[-1].rstrip(",.;:") or ps[-1]
+            medir = lambda p: fonte.getlength(p) + aperto * (len(p) - 1)
+            largs = [medir(p) for p in ps]
+            esp = fonte.getlength(" ") + aperto
+            folga = 0.28 * em if l.get("tarja") else 0
+            total = sum(largs) + esp * (len(ps) - 1) + 2 * folga
+            meu, dele, dist = l["pos"]
+            if ant is None:
+                x0 = 0.0
+            else:
+                ancora = {"e": ant["x0"], "c": ant["x0"] + ant["total"] / 2, "d": ant["x0"] + ant["total"]}[dele] + dist * K
+                x0 = ancora - {"e": 0, "c": total / 2, "d": total}[meu]
+                if not l.get("junto"):
+                    y += 0.80 * em + (0.20 * ant["em"] if not l.get("tarja") else 0.42 * ant["em"]) + 4 * K
+            ant = {"x0": x0, "total": total, "em": em, "y": y, "l": l, "ps": ps, "largs": largs, "esp": esp, "fonte": fonte,
+                   "aperto": aperto, "folga": folga, "i": i}
+            saida.append(ant)
+        return saida, min(m["x0"] for m in saida), max(m["x0"] + m["total"] for m in saida)
+
+    pronto, esq, dir_ = montar(K)
+    cabe = W * (0.86 if em_pe else 0.70)
+    for _ in range(3):  # frase larga: encolhe o conjunto inteiro, sem perder a proporcao entre as linhas
+        if dir_ - esq <= cabe:
+            break
+        K *= cabe / (dir_ - esq) * 0.995
+        pronto, esq, dir_ = montar(K)
+    alto = pronto[0]["y"] - 0.75 * pronto[0]["em"]
+    baixo = pronto[-1]["y"] + 0.25 * pronto[-1]["em"]
+    dx = W / 2.0 - (esq + dir_) / 2.0
+    dy = min(H * (0.72 if em_pe else 0.80) - (alto + baixo) / 2.0, H * 0.955 - baixo)
+
+    def escrever(d, x, y, p, m, cor, **k):
+        for n, ch in enumerate(p):  # letra a letra por causa do espacamento apertado
+            d.text((x + m["fonte"].getlength(p[:n]) + m["aperto"] * n, y), ch, font=m["fonte"], fill=cor, anchor="ls", **k)
+
+    sprites, indices = [], []
+    for m in pronto:
+        l, em = m["l"], m["em"]
+        pecas = [(m["ps"], m["largs"], m["i"], 0.0)] if l.get("tarja") else []
+        if not pecas:
+            x = 0.0
+            for n, (p, w) in enumerate(zip(m["ps"], m["largs"])):
+                pecas.append(([p], [w], m["i"] + n, x))
+                x += w + m["esp"]
+        for ps, ws, k, xr in pecas:
+            larg_t = sum(ws) + m["esp"] * (len(ws) - 1) + 2 * m["folga"]
+            mg = int(0.45 * em + 30 * K)
+            larg, alt, base = int(larg_t) + 2 * mg, int(1.3 * em) + 2 * mg, mg + int(em)
+            letra = Image.new("RGBA", (larg, alt), (0, 0, 0, 0))
+            forma = Image.new("L", (larg, alt), 0)
+            dl, df = ImageDraw.Draw(letra), ImageDraw.Draw(forma)
+            if l.get("tarja"):
+                caixa = (mg, base - int(0.92 * em), mg + int(larg_t), base + int(0.30 * em))
+                dl.rectangle(caixa, fill=tuple(l["tarja"]) + (255,))
+                df.rectangle(caixa, fill=255)
+            x = mg + m["folga"]
+            for n, (p, w) in enumerate(zip(ps, ws)):
+                cor = l["cor2"] if l.get("cor2") and k + n == m["i"] and len(m["ps"]) > 1 else l["cor"]
+                escrever(dl, x, base, p, m, tuple(cor) + (255,))
+                if not l.get("tarja"):
+                    escrever(df, x, base, p, m, 255, stroke_width=max(1, int(3 * K)))
+                x += w + m["esp"]
+            sombra = forma.filter(ImageFilter.GaussianBlur(max(1, 9 * K))).point(lambda v: int(v * 0.55))
+            img = Image.new("RGBA", (larg, alt), (0, 0, 0, 0))
+            img.putalpha(sombra)
+            img.alpha_composite(letra)
+            cx, cy = m["x0"] + dx + xr - mg + larg / 2.0, m["y"] + dy - base + alt / 2.0
+            if l.get("giro"):
+                img = img.rotate(l["giro"], resample=Image.BICUBIC, expand=True)
+            sprites.append((img, cx, cy))
+            indices.append(k)
+    return sprites, indices
+
+
+def eh_modelo_frase(nome):
+    return isinstance(nome, str) and (nome == EDITORIAL or nome in MODELOS_FRASE)
+
+
+def _entradas_editorial(tempos, n, dur):
+    """Quando cada palavra aparece: junto com a fala, sem deixar uma palavra sozinha esperando a seguinte."""
+    if not tempos or len(tempos) != n:
+        return None
+    limite = max(0.0, dur - 0.5)
+    t = [min(limite, max(0.0, float(x) - 0.08)) for x in tempos]
+    for i in range(n - 2, -1, -1):
+        t[i] = min(t[i + 1], max(t[i], t[i + 1] - 0.3))
+    ini = t[0]
+    return [x - ini for x in t] if ini < 0.35 else t
+
+
 def _achar_fonte(nome, tamanho):
     from PIL import ImageFont
     pastas = [os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows", "Fonts"),
@@ -2311,12 +2709,19 @@ def estilos_usuario():
 
 
 def eh_estilo_overlay(nome):
-    return nome in ESTILOS_OVERLAY or nome in estilos_usuario()
+    return eh_modelo_frase(nome) or nome in ESTILOS_OVERLAY or nome in estilos_usuario()
 
 
 def _def_estilo(nome):
     if isinstance(nome, dict):
         return _limpar_def(nome)
+    if nome == EDITORIAL:
+        return _EDITORIAL_DEF
+    if nome in MODELOS_FRASE:
+        ent = MODELOS_FRASE[nome][0]
+        return {"linhas": [{}], "modo": "frase",
+                "anim": {"entrada": ent, "duracao": 0.34 if ent == "desfocar" else 0.28, "atraso": 0.09, "saida": "fade", "pilha": "normal",
+                         "curso": 0.02}}
     usuario = estilos_usuario()
     if nome in usuario:
         return usuario[nome]
@@ -2325,7 +2730,9 @@ def _def_estilo(nome):
     raise RuntimeError("Estilo desconhecido: " + str(nome))
 
 
-def _tempo_entrada(anim, n_linhas):
+def _tempo_entrada(anim, n_linhas, entradas=None):
+    if entradas:
+        return anim["duracao"] + max(entradas) + 0.05
     if anim["entrada"] == "nenhuma":
         return 0.05
     return anim["duracao"] + anim["atraso"] * max(0, n_linhas - 1) + 0.05
@@ -2335,6 +2742,8 @@ def _sprites_legenda(estilo, texto, W, H, destaque=None):
     """Desenha cada linha da legenda numa imagem pequena transparente. Devolve [(imagem, cx, cy)].
     destaque=(n, (r, g, b)): pinta a palavra n (contando do começo da legenda) com essa cor."""
     from PIL import Image, ImageDraw, ImageFilter
+    if eh_modelo_frase(estilo):
+        return _sprites_frase(estilo, texto, W, H)[0]
     camadas = _def_estilo(estilo)["linhas"]
     linhas = dividir_em_linhas(texto, len(camadas))
     linhas += [""] * (len(camadas) - len(linhas))
@@ -2409,19 +2818,19 @@ def _sprites_legenda(estilo, texto, W, H, destaque=None):
     return saida
 
 
-def _quadro_legenda(sprites, W, H, t, dur, anim=None):
+def _quadro_legenda(sprites, W, H, t, dur, anim=None, entradas=None):
     """Monta o quadro da legenda no tempo t (segundos desde o início dela), com a animação do estilo."""
-    from PIL import Image
+    from PIL import Image, ImageFilter
     an = anim or ANIM_PADRAO
     ent, d_ent, atraso = an["entrada"], an["duracao"], an["atraso"]
     quadro = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     pecas = []  # (ordem, imagem, x, y)
     for i, (img, cx, cy) in enumerate(sprites):
-        te = t - i * atraso
+        te = t - (entradas[i] if entradas else i * atraso)
         saida_t = dur - t
         if te <= 0 and ent != "nenhuma":
             continue
-        esc, alfa, dy, corte = 1.0, 1.0, 0.0, 1.0
+        esc, alfa, dy, corte, borrao = 1.0, 1.0, 0.0, 1.0, 0.0
         k = min(1.0, max(0.0, te / d_ent))
         suave = 1 - (1 - k) ** 3
         if te < d_ent and ent != "nenhuma":
@@ -2431,7 +2840,7 @@ def _quadro_legenda(sprites, W, H, t, dur, anim=None):
             elif ent == "fade":
                 alfa = suave
             elif ent == "subir":
-                dy, alfa = (1 - suave) * 0.06 * H, suave
+                dy, alfa = (1 - suave) * an.get("curso", 0.06) * H, suave
             elif ent == "descer":
                 dy, alfa = -(1 - suave) * 0.06 * H, suave
             elif ent == "zoom":
@@ -2441,16 +2850,20 @@ def _quadro_legenda(sprites, W, H, t, dur, anim=None):
                 alfa = min(1.0, te / 0.1)
             elif ent == "digitar":
                 corte = k
+            elif ent == "desfocar":
+                alfa, borrao = min(1.0, k * 1.6), (1 - suave) * 0.09 * img.height
         if an["saida"] == "fade" and saida_t < 0.18:
             ks = max(0.0, saida_t / 0.18)
             alfa = min(alfa, ks)
-            esc *= 0.96 + 0.04 * ks
+            esc *= 1.0 if "curso" in an else 0.96 + 0.04 * ks
         if alfa <= 0.01:
             continue
         s = img
         x0 = cx - img.width / 2
         if corte < 0.999:
             s = img.crop((0, 0, max(1, int(img.width * corte)), img.height))
+        if borrao > 0.5:
+            s = s.filter(ImageFilter.GaussianBlur(borrao))
         if abs(esc - 1.0) > 0.003:
             s = s.resize((max(1, int(s.width * esc)), max(1, int(s.height * esc))), Image.BILINEAR)
         if alfa < 0.999:
@@ -2732,6 +3145,10 @@ def criativo_previa(d, saida_png, vertical=False):
     from PIL import Image, ImageDraw
     W, H = (540, 960) if vertical else (960, 540)
     fundo, normais, anim, extra = _def_criativo(d)
+    if fundo["imagem"] and os.path.isfile(fundo["imagem"]):  # miniatura da imagem escolhida, sem escurecer nem desfocar
+        mini = Image.open(fundo["imagem"]).convert("RGB")
+        mini.thumbnail((240, 135))
+        mini.save(os.path.join(os.path.dirname(saida_png), "prev_fundo.png"))
     base = _fundo_base(fundo, W, H)
     paginas, fixos = _preparar_texto(normais, extra, anim, W, H, 60.0)
     quadro = _quadro_fundo(base, W, H, 99.0, 1e6, fundo).copy()
@@ -3078,7 +3495,7 @@ def salvar_estilo(nome, defn):
     nome = _nome_seguro(nome)
     if not nome:
         raise RuntimeError("Dê um nome ao estilo (só letras, números e espaços).")
-    if nome in ESTILOS_OVERLAY or nome in ESTILOS or nome == "aleatorio":
+    if nome.lower() in {n.lower() for n in (EDITORIAL, *MODELOS_FRASE)} or nome in ESTILOS_OVERLAY or nome in ESTILOS or nome == "aleatorio":
         raise RuntimeError("Esse nome já é de um modelo pronto. Escolha outro.")
     d = _limpar_def(defn)
     os.makedirs(_pasta_estilos(), exist_ok=True)
@@ -3171,7 +3588,7 @@ def gerar_overlay(blocos, estilo, W, H, fps, saida, separado=False, destaque=Non
             b = min(b, blocos[i + 1][0] - 1.0 / fps)
         if b - a >= 0.3:
             ajust.append((a, b, tx))
-            if len(bl) > 3 and bl[3] and destaque and len(bl[3]) == len(tx.split()):
+            if len(bl) > 3 and bl[3] and (destaque or eh_modelo_frase(estilo)) and len(bl[3]) == len(tx.split()):
                 tempos_de[len(ajust) - 1] = [float(x) for x in bl[3]]
     if not ajust:
         raise RuntimeError("Nenhuma legenda para desenhar.")
@@ -3190,6 +3607,11 @@ def gerar_overlay(blocos, estilo, W, H, fps, saida, separado=False, destaque=Non
         for i, (a, b, tx) in enumerate(ajust):
             n = max(2, int(round((b - a) * fps)))
             tempos = tempos_de.get(i)
+            entradas = None
+            if eh_modelo_frase(estilo):  # os tempos da fala dizem quando cada palavra entra, nao qual destacar
+                entradas, tempos = _entradas_editorial(tempos, len(tx.split()), n / fps), None
+                if entradas:
+                    entradas = [entradas[q] for q in _sprites_frase(estilo, tx, W, H)[1]]
             sprites_j = {}
 
             def sprites(j):  # j = palavra falada agora (-1 = nenhuma em destaque)
@@ -3201,7 +3623,7 @@ def gerar_overlay(blocos, estilo, W, H, fps, saida, separado=False, destaque=Non
                                   "-s", "%dx%d" % (W, H), "-r", str(fps), "-i", "-"] + enc + [arq], stdin=subprocess.PIPE)
             dur = n / fps
             estatico = {}
-            t_ent = _tempo_entrada(anim_est, len(sprites(-1)))
+            t_ent = _tempo_entrada(anim_est, len(sprites(-1)), entradas)
             for k in range(n):
                 t = k / fps
                 j = -1
@@ -3213,7 +3635,7 @@ def gerar_overlay(blocos, estilo, W, H, fps, saida, separado=False, destaque=Non
                         estatico[j] = _quadro_legenda(sp, W, H, 99.0, 1e6, anim_est).tobytes()
                     p.stdin.write(estatico[j])
                 else:
-                    p.stdin.write(_quadro_legenda(sp, W, H, t, dur, anim_est).tobytes())
+                    p.stdin.write(_quadro_legenda(sp, W, H, t, dur, anim_est, entradas).tobytes())
             p.stdin.close()
             if p.wait() != 0:
                 raise RuntimeError("O ffmpeg falhou ao desenhar a legenda %d." % (i + 1))
@@ -3300,7 +3722,8 @@ def legendas_estilizadas(wav, inicio, fim, modo, estilo, pasta_saida, enxuto, se
         palavras = [p for p in json.load(f) if inicio <= p["s"] < fim]
     if not palavras:
         raise RuntimeError("Não há falas nesse intervalo.")
-    blocos = (legendas_palavra_a_palavra(palavras) if modo == "curtas"
+    blocos = (legendas_editorial(palavras) if eh_modelo_frase(estilo)
+              else legendas_palavra_a_palavra(palavras) if modo == "curtas"
               else legendas_em_blocos(palavras, max_chars=(24 if eh_estilo_overlay(estilo) else 30),
                                       max_dur=3.0))
     sorteio = random.Random(semente)
@@ -3311,7 +3734,7 @@ def legendas_estilizadas(wav, inicio, fim, modo, estilo, pasta_saida, enxuto, se
         texto = re.sub(r"(\w) -(\w)", r"\1-\2", texto)  # "Bem -vindos" -> "Bem-vindos"
         texto = aplicar_dicionario(texto, dicionario)
         est = sorteio.choice(nomes) if estilo == "aleatorio" else estilo
-        if (est in MODELOS_PROJETO or est in estilos_usuario()) and overlay:  # desenhado pelo programa (um vídeo transparente só)
+        if eh_estilo_overlay(est) and overlay:  # desenhado pelo programa (um vídeo transparente só)
             tempos_ov = [round(max(0.0, p["s"] - ini), 3) for p in palavras
                          if ini - 0.01 <= p["s"] < fi and not p["w"].startswith("-")]
             duvida = any(p.get("p", 1.0) < 0.55 for p in palavras if ini - 0.01 <= p["s"] < fi)
@@ -3610,8 +4033,7 @@ def _busca_semantica(frases, palavras, consulta, contexto):
 def buscar_trechos(wav, consulta, contexto):
     cache = os.path.splitext(wav)[0] + "_palavras.json"
     if not os.path.isfile(cache):
-        raise RuntimeError("Falta a transcrição do podcast. Na aba Legendas, clique em "
-                           "'Transcrever o podcast (por palavra)' (só precisa fazer uma vez).")
+        raise RuntimeError("Falta a transcrição do podcast.")
     import re as _re
     tempos = _re.findall(r"(\d{1,3}):(\d{2})\s*(?:-|a|até|ate)\s*(\d{1,3}):(\d{2})", consulta)
     if tempos:
@@ -3781,8 +4203,7 @@ def trechos_virais(wav, dmin=20.0, dmax=60.0, quantidade=8, recorte=None):
     pensamento completo, emoção, ritmo bom. Nota de 0 a 100 + motivos. Tempos = tempos do arquivo de áudio."""
     cache = os.path.splitext(wav)[0] + "_palavras.json"
     if not os.path.isfile(cache):
-        raise RuntimeError("Falta a transcrição do podcast. Na aba Legendas, clique em "
-                           "'Transcrever o podcast (por palavra)' (só precisa fazer uma vez).")
+        raise RuntimeError("Falta a transcrição do podcast.")
     with open(cache, encoding="utf-8") as f:
         palavras = json.load(f)
     if not transcricao_completa(palavras, wav, recorte):
@@ -3956,8 +4377,7 @@ def capitulos(wav, recorte=None, minimo=60.0):
     import numpy as np
     cache = os.path.splitext(wav)[0] + "_palavras.json"
     if not os.path.isfile(cache):
-        raise RuntimeError("Falta a transcrição do podcast. Na aba Legendas, clique em "
-                           "'Transcrever o podcast (por palavra)' (só precisa fazer uma vez).")
+        raise RuntimeError("Falta a transcrição do podcast.")
     with open(cache, encoding="utf-8") as f:
         palavras = json.load(f)
     rec = _recorte_ok(recorte, palavras[-1]["e"] if palavras else 0)
@@ -4019,6 +4439,202 @@ def capitulos(wav, recorte=None, minimo=60.0):
         ini = t_fr[limites[k]] if k else ini_total
         caps.append({"ini": round(ini, 2), "titulo": titulo, "texto": grupos[k][:160]})
     return {"capitulos": caps, "duracao": dur}
+
+
+# ---------------------------------------------------------------- limpar áudio (motor instalado à parte, por botão)
+LIMPEZA_PORTA = int(os.environ.get("LIMPA_PORTA", 8767))
+_LIMPEZA_CFG = os.path.join(_RAIZ, "limpeza.json")  # onde foi instalado e se usa a placa de vídeo
+_LIMPEZA_TRAVA = threading.Lock()
+_LIMPEZA_INST = {"rodando": False, "fase": "", "erro": "", "proc": None, "cancelar": False, "inicio": 0, "pasta": ""}
+
+
+def _limpeza_cfg():
+    try:
+        with open(_LIMPEZA_CFG, encoding="utf-8") as f:
+            cfg = json.load(f)
+        return cfg if os.path.isfile(os.path.join(cfg["pasta"], "motor.py")) else None
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def _limpeza_chamar(rota, corpo=None, espera=2):
+    """Fala com o motor. None = desligado."""
+    import urllib.request
+    try:
+        dados = None if corpo is None else json.dumps(corpo).encode()
+        with urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:%d%s" % (LIMPEZA_PORTA, rota), dados), timeout=espera) as r:
+            return json.loads(r.read())
+    except (OSError, ValueError):
+        return None
+
+
+def limpeza_placa():
+    """Placa NVIDIA deste computador, ou None. As outras marcas não rodam estes modelos."""
+    try:
+        linha = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader,nounits"],
+                               capture_output=True, text=True, timeout=15).stdout.strip().splitlines()[0]
+        nome, mem, driver = [x.strip() for x in linha.split(",")]
+        return {"nome": nome, "gb": round(float(mem) / 1024), "driver": driver, "driver_ok": float(driver.split(".")[0]) >= 528}
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
+
+
+def _limpeza_discos():
+    import ctypes, shutil
+    lista = []
+    for letra in "CDEFGHIJKLMNOPQRSTUVWXYZ":
+        if ctypes.windll.kernel32.GetDriveTypeW(letra + ":\\") == 3:  # só disco fixo: rede e pendrive não servem
+            try:
+                lista.append({"letra": letra, "livre": round(shutil.disk_usage(letra + ":\\").free / 1e9)})
+            except OSError:
+                pass
+    return sorted(lista, key=lambda d: -d["livre"])
+
+
+def _limpeza_baixado(pasta):
+    """GB dos arquivos em download, para a pessoa ver que não travou."""
+    total = 0
+    for sub in ("temp", "modelos"):
+        for raiz, _, nomes in os.walk(os.path.join(pasta, sub)):
+            for n in nomes:
+                try:
+                    total += os.path.getsize(os.path.join(raiz, n))
+                except OSError:
+                    pass  # o pip apaga os temporários enquanto lemos
+    return round(total / 1e9, 1)
+
+
+def limpeza_estado():
+    cfg = _limpeza_cfg()
+    i = _LIMPEZA_INST
+    r = {"instalado": bool(cfg), "ligado": bool(cfg) and _limpeza_chamar("/estado", espera=1) is not None, "porta": LIMPEZA_PORTA,
+         "processador": bool(cfg and cfg.get("cpu")),
+         "instalacao": {"rodando": i["rodando"], "fase": i["fase"], "erro": i["erro"], "segundos": round(_time_limpeza() - i["inicio"]) if i["rodando"] else 0,
+                        "gb": _limpeza_baixado(i["pasta"]) if i["rodando"] else 0}}
+    if not r["ligado"] and not i["rodando"]:
+        r.update(placa=limpeza_placa(), discos=_limpeza_discos(), precisa=LIMPEZA_GB)
+    return r
+
+
+LIMPEZA_GB = 14  # espaço livre pedido para instalar (programas, modelos e folga para os arquivos temporários)
+
+
+def _time_limpeza():
+    import time
+    return time.time()
+
+
+def _limpeza_ambiente(pasta, cpu):
+    tmp = os.path.join(pasta, "temp")
+    os.makedirs(tmp, exist_ok=True)
+    return dict(os.environ, TEMP=tmp, TMP=tmp, PYTHONUTF8="1", LIMPA_CPU="1" if cpu else "0", LIMPA_PORTA=str(LIMPEZA_PORTA))
+
+
+def _limpeza_ligar(cfg):
+    if _limpeza_chamar("/estado") is not None:
+        return
+    pasta = cfg["pasta"]
+    pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    p = subprocess.Popen([pyw, os.path.join(pasta, "motor.py")], cwd=pasta, env=_limpeza_ambiente(pasta, cfg.get("cpu")),
+                         creationflags=0x00000008 | 0x00000200, close_fds=True)
+    _PROCESSOS.discard(p)  # o "Parar" do painel não pode derrubar o motor: ele tem o próprio
+    for _ in range(40):
+        if _limpeza_chamar("/estado", espera=1) is not None:
+            return
+        threading.Event().wait(0.5)
+    raise RuntimeError("O motor de limpeza não ligou. Reinicie o computador; se continuar, instale de novo aqui.")
+
+
+def limpeza_ligar():
+    cfg = _limpeza_cfg()
+    if not cfg:
+        raise RuntimeError("O motor de limpeza ainda não foi instalado.")
+    with _LIMPEZA_TRAVA:
+        _limpeza_ligar(cfg)
+
+
+def _limpeza_rodar(args, pasta, cpu, registro):
+    i = _LIMPEZA_INST
+    if i["cancelar"]:
+        raise RuntimeError("Instalação cancelada.")
+    p = subprocess.Popen(args, cwd=pasta, env=_limpeza_ambiente(pasta, cpu), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    _PROCESSOS.discard(p)
+    i["proc"] = p
+    saida = p.communicate()[0].decode("utf-8", "replace")
+    registro.write("\n> " + " ".join(args) + "\n" + saida)
+    registro.flush()
+    if i["cancelar"]:
+        raise RuntimeError("Instalação cancelada.")
+    if p.returncode:
+        fim = [x for x in saida.strip().splitlines() if x.strip()][-1:]
+        raise RuntimeError((fim[0][:250] if fim else "falhou") + "\nDetalhes em " + registro.name)
+    return saida
+
+
+def _limpeza_instalar(pasta, placa):
+    """Cada passo pode ser repetido: se cair a internet, instalar de novo aproveita os modelos já baixados."""
+    import hashlib, shutil
+    i = _LIMPEZA_INST
+    try:
+        os.makedirs(pasta, exist_ok=True)
+        py = os.path.join(os.path.dirname(sys.executable), "python.exe")
+        cpu = not (placa and placa["driver_ok"] and placa["gb"] >= 4)
+        # GTX 900/1000 ficaram de fora da versão cu128; as RTX 50 só funcionam nela
+        antiga = bool(placa) and re.search(r"GTX (9|10)\d\d|\bMX\d|Quadro [KMP]|TITAN X", placa["nome"], re.I)
+        sabor = "cpu" if cpu else "cu126" if antiga else "cu128"
+        _limpeza_chamar("/sair", {})
+        with open(os.path.join(pasta, "instalacao.log"), "a", encoding="utf-8") as reg:
+            reg.write("\n==== placa: %s, versão: %s\n" % (placa, sabor))
+            i["fase"] = "1 de 4: baixando os programas (a parte maior)"
+            libs = os.path.join(pasta, "libs")
+            shutil.rmtree(libs, ignore_errors=True)  # sobra de instalação interrompida
+            _limpeza_rodar([py, "-m", "pip", "install", "--no-cache-dir", "--disable-pip-version-check", "--no-warn-script-location",
+                            "--only-binary", ":all:", "--target", libs, "--extra-index-url", "https://download.pytorch.org/whl/" + sabor,
+                            "torch==2.11.0+" + sabor, "torchvision==0.26.0+" + sabor, "audio-separator[cpu]==0.49.2"], pasta, cpu, reg)
+            i["fase"] = "2 de 4: baixando o motor"
+            info = json.loads(_baixar("versao.json").decode("utf-8"))
+            dados = _baixar("limpa_motor.py")
+            if hashlib.sha256(dados).hexdigest() != info["arquivos"].get("limpa_motor.py"):
+                raise RuntimeError("O motor veio corrompido. Tente de novo.")
+            motor = os.path.join(pasta, "motor.py")
+            with open(motor + ".novo", "wb") as f:
+                f.write(dados)
+            for n, modelo in enumerate(("vocals_mel_band_roformer.ckpt", "denoise_mel_band_roformer_aufr33_sdr_27.9959.ckpt"), 1):
+                i["fase"] = "3 de 4: baixando os modelos (%d de 2, quase 1 GB cada)" % n
+                _limpeza_rodar([py, motor + ".novo", "--separador", "--download_model_only", "-m", modelo,
+                                "--model_file_dir", os.path.join(pasta, "modelos")], pasta, cpu, reg)
+            i["fase"] = "4 de 4: conferindo neste computador"
+            saida = _limpeza_rodar([py, motor + ".novo", "--conferir"], pasta, cpu, reg)
+            cpu = "APARELHO=placa" not in saida
+            os.replace(motor + ".novo", motor)
+        with open(_LIMPEZA_CFG, "w", encoding="utf-8") as f:
+            json.dump({"pasta": pasta, "cpu": cpu}, f)
+        limpeza_ligar()
+    except Exception as e:
+        i["erro"] = str(e)
+    finally:
+        i.update(rodando=False, proc=None)
+
+
+def limpeza_instalar(letra):
+    with _LIMPEZA_TRAVA:
+        if _LIMPEZA_INST["rodando"]:
+            return
+        disco = next((d for d in _limpeza_discos() if d["letra"] == letra), None)
+        if not disco:
+            raise RuntimeError("Escolha um disco deste computador.")
+        if disco["livre"] < LIMPEZA_GB:
+            raise RuntimeError("O disco %s: tem só %d GB livres. São necessários %d GB." % (letra, disco["livre"], LIMPEZA_GB))
+        pasta = letra + ":\\PODCAST_PRO_LIMPEZA"
+        _LIMPEZA_INST.update(rodando=True, pasta=pasta, fase="Começando", erro="", cancelar=False, inicio=_time_limpeza())
+    threading.Thread(target=_limpeza_instalar, args=(pasta, limpeza_placa()), daemon=True).start()
+
+
+def limpeza_cancelar():
+    _LIMPEZA_INST["cancelar"] = True
+    p = _LIMPEZA_INST["proc"]
+    if p and p.poll() is None:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -4091,6 +4707,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._responder({"erro": str(e)}, 404)
         elif self.path == "/estilos/fontes":
             self._responder({"fontes": listar_fontes()})
+        elif self.path == "/ecad/pasta":  # a pasta da equipe, so onde ela existe
+            p = r"A:\AVID_GLOOKAST\14_TERAPIA_DO_AMOR\PR DANILO\ECADs"
+            self._responder({"pasta": p if os.path.isdir(p) else ""})
+        elif self.path == "/limpeza/estado":
+            self._responder(limpeza_estado())
         elif self.path == "/atualizacao/verificar":
             self._responder(verificar_atualizacao())
         elif self.path.startswith("/painel/pacote"):
@@ -4115,6 +4736,17 @@ class Handler(BaseHTTPRequestHandler):
             caminho = corpo.get("path", "")
             if self.path == "/parar":
                 return self._responder({"ok": True, "encerrados": parar_tudo()})
+            if self.path in ("/limpeza/instalar", "/limpeza/cancelar", "/limpeza/ligar"):
+                try:
+                    if self.path == "/limpeza/instalar":
+                        limpeza_instalar(str(corpo.get("disco") or ""))
+                    elif self.path == "/limpeza/cancelar":
+                        limpeza_cancelar()
+                    else:
+                        limpeza_ligar()
+                    return self._responder({"ok": True})
+                except RuntimeError as e:
+                    return self._responder({"erro": str(e)}, 400)
             if self.path == "/ecad/salvar":
                 destino = (corpo.get("caminho") or "").strip()
                 if not os.path.isabs(destino):
@@ -4126,6 +4758,8 @@ class Handler(BaseHTTPRequestHandler):
                     f.write(corpo.get("texto", ""))
                 os.startfile(destino)
                 return self._responder({"ok": True, "caminho": destino})
+            if self.path == "/foto_camera":
+                return self._responder({"foto": foto_camera(corpo.get("path") or "", float(corpo.get("t") or 0))})
             if self.path == "/ecad/planilha":
                 try:
                     res = planilha_ecad((corpo.get("caminho") or "").strip(), (corpo.get("programa") or "").strip(),
@@ -4539,6 +5173,9 @@ def aplicar_atualizacao():
         "painel_main.js": os.path.join(_RAIZ, "painel", "main.js"),
     }
     destinos["base_modelos.prproj"] = os.path.join(_RAIZ, "modelos", "base_modelos.prproj")
+    limpeza = _limpeza_cfg()  # quem não instalou a limpeza de áudio não recebe o motor
+    if limpeza:
+        destinos["limpa_motor.py"] = os.path.join(limpeza["pasta"], "motor.py")
     for nome in (info.get("arquivos") or {}):
         if re.fullmatch(r"img_[A-Za-z0-9_-]+\.png", nome):
             destinos[nome] = os.path.join(_RAIZ, "painel", "img", nome[4:])
@@ -4607,6 +5244,8 @@ def aplicar_atualizacao():
                 except Exception:
                     pass
         return {"ok": False, "erro": "Não consegui trocar os arquivos (" + str(e) + "). Nada foi alterado. Feche outros programas que usem a pasta C:\\PODCAST_PRO e tente de novo."}
+    if "limpa_motor.py" in trocados:
+        _limpeza_chamar("/sair", {})  # liga de novo, já atualizado, quando a aba for usada
     return {"ok": True, "disponivel": True, "nova": info.get("versao")}
 
 

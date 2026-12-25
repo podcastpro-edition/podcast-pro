@@ -5,14 +5,51 @@ const status = $("status");
 let ocupado = false; // uma ação em andamento
 let PARADO = false; // true depois de clicar em "Parar esta ação"
 
-function mostrar(texto, erro = false) {
-  if (typeof PARADO !== "undefined" && PARADO && !ocupado) return; // depois de "Parar", mensagens da ação antiga não aparecem
+const FORA_DO_AR = "O programa do PODCAST PRO parou de responder. Ele roda por trás do Premiere.\nSe não voltar, abra no Windows o atalho \"PODCAST PRO - Reiniciar servidor\".";
+// toda conversa com o programa local passa por aqui: se ele cair, a pessoa lê o que houve em vez do erro cru do sistema
+async function falar(endereco, pedido) {
+  try { return await fetch(endereco, pedido); } catch (e) {
+    if (PARADO || (e && e.name === "AbortError")) throw e;
+    throw new Error(FORA_DO_AR);
+  }
+}
+
+function escreverStatus(texto, erro, detalhes) {
   status.textContent = texto;
   status.className = erro ? "erro" : "";
+  $("statusDet").textContent = detalhes || "";
+  $("statusDet").style.display = "none";
+  $("btnDetalhes").textContent = "Ver detalhes";
+  $("btnDetalhes").style.display = detalhes ? "block" : "none";
+  const caiu = !!erro && String(texto).includes(FORA_DO_AR);
+  REFAZER = caiu && ocupado ? semPressa.acao : null; // só repete o que falhou agora, nunca uma ação antiga
+  $("btnTentar").style.display = caiu ? "block" : "none";
+}
+let REFAZER = null;
+$("btnDetalhes").addEventListener("click", () => {
+  const abrir = $("statusDet").style.display === "none";
+  $("statusDet").style.display = abrir ? "block" : "none";
+  $("btnDetalhes").textContent = abrir ? "Esconder detalhes" : "Ver detalhes";
+});
+$("btnTentar").addEventListener("click", async () => {
+  if (ocupado) return;
+  const acao = REFAZER;
+  try { await falar(SERVICO + "/ping"); } catch (e) { mostrar("Ainda sem resposta. " + FORA_DO_AR, true); REFAZER = acao; return; }
+  if (acao) semPressa(acao); else mostrar("O programa voltou. Pode repetir o que estava fazendo.");
+});
+// fim de uma montagem: uma frase simples; avisos e números ficam em "Ver detalhes"
+function mostrarPronto(texto, avisos, detalhes) {
+  const n = avisos.length;
+  mostrar(texto + (n ? "\n" + (n === 1 ? "Há 1 aviso" : "Há " + n + " avisos") + " em Ver detalhes." : ""), false, (n ? "AVISOS:\n- " + avisos.join("\n- ") + "\n\n" : "") + detalhes);
+}
+
+function mostrar(texto, erro = false, detalhes = "") {
+  if (typeof PARADO !== "undefined" && PARADO && !ocupado) return; // depois de "Parar", mensagens da ação antiga não aparecem
+  escreverStatus(texto, erro, detalhes);
   if (CARREGANDO.ativo && $("carregandoTexto")) $("carregandoTexto").textContent = String(texto).split("\n")[0].slice(0, 90);
 }
 
-// Indicador "carregando" no topo (a janela de informações fica embaixo).
+// Indicador "carregando" no rodapé, logo acima das mensagens.
 const CARREGANDO = { ativo: false, timer: null, pos: 0 };
 function carregando(ligar, erro) {
   const caixa = $("carregando"), barra = $("carregandoBarra"), txt = $("carregandoTexto");
@@ -39,7 +76,7 @@ function carregando(ligar, erro) {
     barra.style.width = "100%";
     const falhou = status.className === "erro";
     barra.style.backgroundColor = falhou ? "#c0392b" : "#2e7d4f";
-    txt.textContent = falhou ? "✖ Deu erro. Toque aqui para ver as informações (embaixo)." : "✔ Terminou. Toque aqui para ver as informações (embaixo).";
+    txt.textContent = falhou ? "✖ Deu erro:" : "✔ Terminou";
   }
 }
 
@@ -59,7 +96,7 @@ async function chamar(rota, corpo) {
   if (ctl) CONTROLES.add(ctl);
   let resposta;
   try {
-    resposta = await fetch(SERVICO + rota, {
+    resposta = await falar(SERVICO + rota, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(corpo),
@@ -118,14 +155,6 @@ function segundos(n) {
   return n.toFixed(2) + "s";
 }
 
-// --- Vídeo: o que foi digitado, ou o vídeo da sequência ativa --------------
-// Se você digitar/colar um caminho, ele é usado. Se o campo estiver vazio (ou
-// tiver sido preenchido pelo próprio painel), o vídeo vem da sequência ativa.
-let caminhoManual = false;
-$("caminho").addEventListener("input", () => {
-  caminhoManual = $("caminho").value.trim() !== "";
-});
-
 // Devolve os arquivos de vídeo usados na sequência: Map(caminho -> nome do clipe).
 async function videosDaSequencia(ppro, sequencia) {
   const achados = new Map();
@@ -151,96 +180,32 @@ async function videosDaSequencia(ppro, sequencia) {
 
 // Devolve o caminho do vídeo a usar, ou null (e já mostra o motivo no painel).
 async function obterCaminho() {
-  const digitado = $("caminho").value.trim();
-  if (caminhoManual && digitado) return digitado;
   try {
     const ppro = require("premierepro");
     const projeto = await ppro.Project.getActiveProject();
     const sequencia = await projeto.getActiveSequence();
     if (!sequencia) {
-      mostrar("Nenhuma sequência ativa. Clique numa sequência na timeline, ou cole o caminho do vídeo.", true);
+      mostrar("Nenhuma sequência ativa. Clique numa sequência na timeline.", true);
       return null;
     }
     const achados = await videosDaSequencia(ppro, sequencia);
     if (achados.size === 0) {
-      mostrar("Não achei nenhum vídeo na sequência " + sequencia.name + ". Coloque o clipe na timeline, ou cole o caminho do vídeo.", true);
+      mostrar("Não achei nenhum vídeo na sequência " + sequencia.name + ". Coloque o clipe na timeline.", true);
       return null;
     }
     if (achados.size > 1) {
       const nomes = Array.from(achados.values()).slice(0, 6).map((n) => "- " + n).join("\n");
       mostrar("A sequência " + sequencia.name + " tem " + achados.size + " vídeos diferentes:\n" + nomes +
-        "\nCole no campo o caminho do que você quer cortar.", true);
+        "\nAbra uma sequência que tenha só o vídeo que você quer cortar.", true);
       return null;
     }
     const caminho = achados.keys().next().value;
-    $("caminho").value = caminho;
     return caminho;
   } catch (e) {
-    mostrar("Não consegui ler o vídeo da sequência ativa:\n" + (e && e.message ? e.message : e) +
-      "\nCole o caminho do vídeo no campo.", true);
+    mostrar("Não consegui ler o vídeo da sequência ativa:\n" + (e && e.message ? e.message : e), true);
     return null;
   }
 }
-
-$("btnUsarSequencia").addEventListener("click", async () => {
-  caminhoManual = false;
-  $("caminho").value = "";
-  const caminho = await obterCaminho();
-  if (caminho) mostrar("Vídeo da sequência ativa:\n" + caminho);
-});
-
-// --- Passo 1: confirmar que o painel enxerga o Premiere -------------------
-// A API UXP do Premiere ainda está evoluindo; se algum nome abaixo falhar na
-// sua versão, confira em developer.adobe.com/premiere-pro/uxp e ajuste.
-$("btnPremiere").addEventListener("click", async () => {
-  try {
-    const ppro = require("premierepro");
-    const projeto = await ppro.Project.getActiveProject();
-    const sequencia = await projeto.getActiveSequence();
-    mostrar(
-      "Conectado ao Premiere.\nProjeto: " + projeto.name +
-      "\nSequência ativa: " + (sequencia ? sequencia.name : "(nenhuma)")
-    );
-  } catch (e) {
-    mostrar("Não consegui falar com o Premiere:\n" + e.message, true);
-  }
-});
-
-// --- Sondagem: descobre quais recursos a API do SEU Premiere oferece -------
-// Serve para eu escrever o corte e as legendas só com comandos que existem.
-$("btnSondar").addEventListener("click", () => {
-  try {
-    const ppro = require("premierepro");
-    const filtro = /caption|subtitle|insert|overwrite|inpoint|outpoint|import|createsequence|clone|subclip|mediafilepath|path|remove|razor|transaction|locked|trackitem|getitems|getrootitem/i;
-    const classes = [
-      "Project", "ProjectItem", "ClipProjectItem", "FolderItem",
-      "Sequence", "SequenceEditor", "CaptionTrack", "VideoTrack", "AudioTrack",
-      "TrackItem", "VideoClipTrackItem", "TickTime",
-    ];
-    const linhas = [];
-    for (const nome of classes) {
-      const C = ppro[nome];
-      if (!C) { linhas.push(nome + ": (não existe)"); continue; }
-      const achados = new Set();
-      const coletar = (obj, prefixo) => {
-        try {
-          Object.getOwnPropertyNames(obj).forEach((n) => {
-            if (n !== "constructor" && filtro.test(n)) achados.add(prefixo + n);
-          });
-        } catch (e) { /* ignora */ }
-      };
-      coletar(C, "");
-      if (C.prototype) coletar(C.prototype, "");
-      linhas.push(nome + ": " + (achados.size ? Array.from(achados).join(", ") : "(nada relevante)"));
-    }
-    const topo = Object.keys(ppro).filter((n) => filtro.test(n));
-    if (topo.length) linhas.push("Nível superior: " + topo.join(", "));
-    console.log(linhas.join("\n"));
-    mostrar(linhas.join("\n\n"));
-  } catch (e) {
-    mostrar("Falha na sondagem:\n" + e.message, true);
-  }
-});
 
 // --- Teste de corte: coloca 3 trechos numa SEQUÊNCIA NOVA -------------------
 // Não mexe na sua sequência original. Os nomes dos comandos vieram da
@@ -398,6 +363,9 @@ const textoOrganizar = (r) => (r.movidas ? " " + r.movidas + " legenda(s) soltas
   (r.removidas ? " " + r.removidas + " legenda(s) antiga(s) tiradas do projeto." : "") + (r.aviso ? " (" + r.aviso + ")" : "");
 
 // Cada passo roda sozinho, para o Premiere aplicar um antes de começar o outro.
+const rolagem = () => $("conteudo").scrollTop || 0;
+const rolarPara = (y) => { $("conteudo").scrollTop = y; };
+
 async function executar(projeto, nome, criarAcao) {
   projeto.lockedAccess(() => {
     projeto.executeTransaction((composto) => {
@@ -406,137 +374,6 @@ async function executar(projeto, nome, criarAcao) {
   });
   await dormir(400);
 }
-
-$("btnTesteCorte").addEventListener("click", async () => {
-  const caminho = await obterCaminho();
-  if (!caminho) return;
-  let etapa = "começando";
-  let diagnostico = "";
-  try {
-    const ppro = require("premierepro");
-    etapa = "abrir o projeto";
-    const projeto = await ppro.Project.getActiveProject();
-
-    etapa = "procurar o vídeo dentro do projeto";
-    let achado = await acharClipe(ppro, projeto, caminho);
-    if (!achado) {
-      await projeto.importFiles([caminho]);
-      await dormir(1500);
-      achado = await acharClipe(ppro, projeto, caminho);
-      if (!achado) {
-        return mostrar("O vídeo não estava no projeto. Tentei importar, mas ainda não o encontrei. Olhe o painel Projeto, confira se ele apareceu e clique de novo.", true);
-      }
-    }
-    const clip = achado.clip;          // versão "clipe": entrada/saída e criar sequência
-    const itemOriginal = achado.item;  // item como o projeto o entrega: colocar na timeline
-
-    etapa = "calcular os trechos de fala";
-    const r = await chamar("/silences", {
-      path: caminho,
-      noiseDb: lerNumero("limite", -31),
-      minSilence: lerNumero("minimo", 0.5),
-      padding: lerNumero("respiro", 0.25),
-    });
-    const trechos = r.keep.filter(([a, b]) => b - a >= 1).slice(0, 3);
-    if (!trechos.length) return mostrar("Não achei trechos de fala com mais de 1 segundo.", true);
-
-    // A sequência é criada a partir do próprio vídeo (já nasce com as trilhas
-    // certas) e o 1º trecho define o que entra nela. Os demais vão depois.
-    let posicao = 0;
-    let editor = null;
-    let sequencia = null;
-    let varianteBoa = null;
-    const registro = [];
-    const fimDaSequencia = async () => {
-      const t = await sequencia.getEndTime();
-      return t && t.seconds !== undefined ? t.seconds : 0;
-    };
-    for (let i = 0; i < trechos.length; i++) {
-      const [ini, fim] = trechos[i];
-      mostrar("Colocando trecho " + (i + 1) + " de " + trechos.length + "...");
-      const tIni = await ppro.TickTime.createWithSeconds(ini);
-      const tFim = await ppro.TickTime.createWithSeconds(fim);
-
-      etapa = "definir entrada e saída do trecho " + (i + 1);
-      await executar(projeto, "Autocut: entrada e saída",
-        () => clip.createSetInOutPointsAction(tIni, tFim));
-
-      if (i === 0) {
-        etapa = "criar a sequência nova a partir do vídeo";
-        sequencia = await projeto.createSequenceFromMedia("AUTOCUT TESTE", clip);
-        await dormir(1000);
-        editor = await ppro.SequenceEditor.getEditor(sequencia);
-        try {
-          const nV = await sequencia.getVideoTrackCount();
-          const nA = await sequencia.getAudioTrackCount();
-          const fimSeq = await sequencia.getEndTime();
-          const seg = (fimSeq && fimSeq.seconds !== undefined) ? fimSeq.seconds : "?";
-          diagnostico = "Trilhas de vídeo: " + nV + ", de áudio: " + nA +
-            "\nDuração da sequência após o 1º trecho: " + seg + "s (esperado: " +
-            (fim - ini).toFixed(2) + "s)";
-        } catch (e) { diagnostico = "(não consegui ler os dados da sequência)"; }
-      } else {
-        etapa = "colocar o trecho " + (i + 1) + " na timeline";
-        const duracao = fim - ini;
-        // Variações do mesmo comando; a primeira que funcionar é reaproveitada.
-        const variantes = [
-          ["A) item original, fim real, sobrescrever 0/0", async () => {
-            const t = await sequencia.getEndTime();
-            return () => editor.createOverwriteItemAction(itemOriginal, t, 0, 0);
-          }],
-          ["B) item original, tempo calculado, sobrescrever 0/0", async () => {
-            const t = await ppro.TickTime.createWithSeconds(posicao);
-            return () => editor.createOverwriteItemAction(itemOriginal, t, 0, 0);
-          }],
-          ["C) item original, fim real, inserir 0/0", async () => {
-            const t = await sequencia.getEndTime();
-            return () => editor.createInsertProjectItemAction(itemOriginal, t, 0, 0, false);
-          }],
-          ["D) item original, fim real, sobrescrever 1/1", async () => {
-            const t = await sequencia.getEndTime();
-            return () => editor.createOverwriteItemAction(itemOriginal, t, 1, 1);
-          }],
-        ];
-        const ordem = varianteBoa
-          ? [varianteBoa, ...variantes.filter((v) => v[0] !== varianteBoa[0])]
-          : variantes;
-        let deuCerto = false;
-        for (const v of ordem) {
-          try {
-            const antes = await fimDaSequencia();
-            const criar = await v[1]();
-            await executar(projeto, "Autocut: colocar trecho", criar);
-            const depois = await fimDaSequencia();
-            if (depois > antes + duracao * 0.5) {
-              registro.push("Trecho " + (i + 1) + " - " + v[0] + ": OK");
-              varianteBoa = v;
-              deuCerto = true;
-              break;
-            }
-            registro.push("Trecho " + (i + 1) + " - " + v[0] + ": sem efeito");
-          } catch (e) {
-            registro.push("Trecho " + (i + 1) + " - " + v[0] + ": erro (" + (e && e.message ? e.message : e) + ")");
-          }
-        }
-        diagnostico = diagnostico.split("\n\nTentativas:")[0] + "\n\nTentativas:\n" + registro.join("\n");
-        if (!deuCerto) throw new Error("Nenhuma variação funcionou para o trecho " + (i + 1) + ".");
-      }
-
-      posicao += fim - ini;
-    }
-
-    etapa = "limpar entrada e saída do clipe original";
-    await executar(projeto, "Autocut: limpar entrada e saída",
-      () => clip.createClearInOutPointsAction());
-
-    mostrar("Pronto. Veja a sequência AUTOCUT TESTE no painel Projeto.\nTrechos colocados: " +
-      trechos.map(([a, b]) => segundos(a) + "→" + segundos(b)).join("  |  ") +
-      "\nDuração esperada: " + segundos(posicao) + "\n" + diagnostico);
-  } catch (e) {
-    mostrar("Erro ao " + etapa + ":\n" + (e && e.message ? e.message : e) +
-      (diagnostico ? "\n" + diagnostico : ""), true);
-  }
-});
 
 // --- Corte completo: todos os trechos numa sequência nova -------------------
 // Depois do corte, recalcula os tempos do .srt para a sequência cortada.
@@ -655,6 +492,7 @@ async function semPressa(tarefa) {
   if (ocupado) return mostrar("Ainda estou trabalhando. Espere terminar, ou clique em \"Parar esta ação\".", true);
   ocupado = true;
   PARADO = false;
+  semPressa.acao = tarefa;
   const eu = ++TAREFA_ID;
   carregando(true);
   try { await tarefa(); } finally { if (eu === TAREFA_ID) { ocupado = false; carregando(false); } }
@@ -670,8 +508,7 @@ function pararAcao() {
   try { fetch(SERVICO + "/parar", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); } catch (e) { /* segue */ }
   ocupado = false;
   try { $("popup").style.display = "none"; } catch (e) { /* sem popup */ }
-  status.textContent = "Parei. Você já pode começar outra ação.";
-  status.className = "";
+  escreverStatus("Parei. Você já pode começar outra ação.");
   carregando(false);
   const txt = $("carregandoTexto");
   if (txt) txt.textContent = "⏹ Parado. Pode começar outra ação.";
@@ -682,40 +519,6 @@ $("btnCortarTudo").addEventListener("click", () => semPressa(async () => {
   const caminho = await obterCaminho();
   if (!caminho) return;
   await cortarTudo(caminho, "");
-}));
-
-// Um clique: transcreve (se ainda não existir o .srt) e corta.
-$("btnUmClique").addEventListener("click", () => semPressa(async () => {
-  const caminho = await obterCaminho();
-  if (!caminho) return;
-  let relogio = null;
-  let prefixo = "";
-  try {
-    const inicio = Date.now();
-    const texto = () => {
-      const s = Math.round((Date.now() - inicio) / 1000);
-      return "Passo 1 de 2: transcrevendo a fala... " + Math.floor(s / 60) + " min " + (s % 60) +
-        " s\nNa primeira vez o modelo é baixado, e isso demora.\nNão clique em nada até terminar.";
-    };
-    mostrar(texto());
-    relogio = setInterval(() => mostrar(texto()), 1000);
-    const t = await chamar("/transcribe", {
-      path: caminho,
-      model: $("modelo").value,
-      device: $("dispositivo").value,
-      language: "pt",
-      reuse: true,
-    });
-    clearInterval(relogio);
-    relogio = null;
-    prefixo = t.reused
-      ? "Legenda já existia (" + t.segments + " falas): transcrição pulada."
-      : "Transcrição feita (" + t.segments + " falas).";
-  } catch (e) {
-    if (relogio) clearInterval(relogio);
-    return mostrar("Erro ao transcrever:\n" + (e && e.message ? e.message : e), true);
-  }
-  await cortarTudo(caminho, prefixo);
 }));
 
 // --- Diagnóstico: como a sequência ativa está montada (só leitura) -----------
@@ -790,7 +593,7 @@ function criarLinha(grupo, nome, cam, aud) {
   const lista = $(grupo === "ap" ? "listaApres" : "listaPart");
   if (!lista || LINHAS[grupo].length >= LIMITE[grupo]) return null;
   const linha = document.createElement("div");
-  linha.className = "pessoa";
+  linha.className = "gente";
   const campo = document.createElement("input");
   campo.type = "text";
   campo.className = grupo === "ap" ? "cxAp" : "cxPt";
@@ -807,24 +610,47 @@ function criarLinha(grupo, nome, cam, aud) {
   sc.value = cam || (grupo === "ap" ? "V2" : "V3");
   sa.value = String(aud !== undefined ? aud : -2);
   const obj = { grupo, linha, nome: campo, cam: sc, aud: sa };
-  linha.appendChild(campo); linha.appendChild(sc); linha.appendChild(sa);
+  campo.addEventListener("input", guardarPessoas); sc.addEventListener("change", guardarPessoas);
+  const novo = (pai, classe, texto) => { const d = document.createElement("div"); d.className = classe; if (texto) d.textContent = texto; pai.appendChild(d); return d; };
+  obj.foto = document.createElement("img"); obj.foto.className = "foto"; obj.foto.style.display = "none"; linha.appendChild(obj.foto);
+  const lado = novo(linha, "lado"), cima = novo(lado, "cima"), baixo = novo(lado, "baixo");
+  cima.appendChild(campo);
+  novo(baixo, "papel", grupo === "ap" ? "Apresentador" : "Participante"); baixo.appendChild(sc);
+  const mic = novo($("listaMic"), "op"), micNome = document.createElement("span");
+  const nomearMic = () => { micNome.textContent = "Microfone: " + (campo.value.trim() || "sem nome"); };
+  nomearMic(); campo.addEventListener("input", nomearMic);
+  mic.appendChild(micNome); mic.appendChild(sa);
+  sc.addEventListener("change", pintarFotos);
   const x = document.createElement("div");
   x.className = "tirar"; x.textContent = "×";
   if (grupo === "ap" && LINHAS[grupo].length === 0) { // o primeiro apresentador fica fixo: só um espaço para alinhar
     x.style.opacity = "0";
-    linha.appendChild(x);
+    cima.appendChild(x);
   } else { // as outras podem ser removidas (inclusive todos os participantes: só o apresentador)
     x.addEventListener("click", () => {
       lista.removeChild(linha);
+      $("listaMic").removeChild(mic);
       LINHAS[grupo] = LINHAS[grupo].filter((l) => l !== obj);
       LISTA_CONFIRMADA = true; // tirei de propósito: não perguntar de novo sobre pessoas "que faltam"
-      if (grupo === "pt" && !LINHAS.pt.length) { try { localStorage.setItem("ppSemParticipante", "1"); } catch (e) { /* sem armazenamento */ } }
+      guardarPessoas();
     });
-    linha.appendChild(x);
+    cima.appendChild(x);
   }
   lista.appendChild(linha);
   LINHAS[grupo].push(obj);
+  pintarFotos();
   return obj;
+}
+
+let FOTOS = {}; // {V1: endereço da foto}: só as câmeras de que deu para tirar foto
+function pintarFotos() {
+  const por = (im, cam) => { im.style.display = FOTOS[cam] ? "block" : "none"; if (FOTOS[cam]) im.src = FOTOS[cam]; };
+  for (const l of LINHAS.ap.concat(LINHAS.pt)) por(l.foto, l.cam.value);
+  por($("fotoGeral"), $("pGeral").value);
+}
+
+function guardarPessoas() {
+  guardar("ppPessoas", JSON.stringify(LINHAS.ap.concat(LINHAS.pt).map((l) => [l.grupo, l.nome.value, l.cam.value])));
 }
 
 // lê as caixas: devolve { pessoas, apresentadores } (nomes sem repetição; nome em branco = ignorada)
@@ -856,12 +682,12 @@ function lerPessoas() {
 
 // Pergunta se quer adicionar as pessoas que faltam (mais vozes/microfones do que linhas escritas).
 let LISTA_CONFIRMADA = false; // true depois que você clica em Concluir (ou em Continuar): não pergunto de novo
-const PARAR_FLUXO = new Error("Escolha a câmera da pessoa nova em \"Selecionar participantes e apresentador\" e clique em Montar de novo.");
+const PARAR_FLUXO = new Error("Escolha a câmera da pessoa nova em \"Quem aparece?\" e clique em Montar de novo.");
 function perguntarPessoasFaltando(achadas, escritas, o_que, detalhe) {
   const faltam = achadas - escritas;
   return new Promise((resolve) => {
     popup("Achei " + achadas + " " + o_que + ", mas só " + escritas + " pessoas estão escritas",
-      (detalhe ? detalhe + " " : "") + "Sem a pessoa na lista, ela não aparece nos cortes de câmera. Adicione " + (faltam === 1 ? "a pessoa que falta" : "as " + faltam + " pessoas que faltam") + " e escolha a câmera dela em \"Selecionar participantes e apresentador\"; depois clique em Montar de novo.",
+      (detalhe ? detalhe + " " : "") + "Sem a pessoa na lista, ela não aparece nos cortes de câmera. Adicione " + (faltam === 1 ? "a pessoa que falta" : "as " + faltam + " pessoas que faltam") + " e escolha a câmera dela em \"Quem aparece?\"; depois clique em Montar de novo.",
       [{ rotulo: "Adicionar e escolher a câmera", cor: "azul", acao: () => {
           const usadas = new Set(lerPessoas().pessoas.map((p) => p.camera));
           usadas.add($("pGeral") ? $("pGeral").value : "V1");
@@ -870,6 +696,7 @@ function perguntarPessoasFaltando(achadas, escritas, o_que, detalhe) {
             usadas.add(cam);
             criarLinha("pt", undefined, cam);
           }
+          guardarPessoas();
           abrirParticipantes();
           resolve(true);
         } },
@@ -880,7 +707,7 @@ function perguntarPessoasFaltando(achadas, escritas, o_que, detalhe) {
 const PODCAST = {
   get pessoas() {
     const { pessoas } = lerPessoas();
-    if (!pessoas.length) throw new Error("Escreva o nome de pelo menos uma pessoa em \"Participantes e apresentador\" (aba Podcast).");
+    if (!pessoas.length) throw new Error("Escreva o nome de pelo menos uma pessoa em \"Quem aparece?\" (aba Podcast).");
     const base = PODCAST_BASE_WAV !== null ? PODCAST_BASE_WAV : Math.min(...pessoas.map((p) => p.trilhaAudio));
     return pessoas.map((p) => ({ ...p, canal: CANAL_REAL[p.trilhaAudio] !== undefined ? CANAL_REAL[p.trilhaAudio] : Math.max(0, p.trilhaAudio - base) }));
   },
@@ -892,24 +719,23 @@ const PODCAST = {
 };
 
 (function () {
-  if (!$("menuPartic")) return;
-  criarLinha("ap", "Apresentador", "V2"); // áudio "Automático": o painel escolhe a melhor trilha
-  let semPart = false;
-  try { semPart = localStorage.getItem("ppSemParticipante") === "1"; } catch (e) { /* sem armazenamento */ }
-  if (!semPart) criarLinha("pt", "Participante 01", "V3");
-  if ($("pGeral")) $("pGeral").value = "V1";
-  $("btnMaisApres").addEventListener("click", () => { LISTA_CONFIRMADA = false; criarLinha("ap"); });
+  let salvas = null, semPart = false;
+  try {
+    salvas = JSON.parse(localStorage.getItem("ppPessoas"));
+    semPart = localStorage.getItem("ppSemParticipante") === "1"; // versões até a 2.2.0
+  } catch (e) { /* sem armazenamento */ }
+  if (!Array.isArray(salvas) || !salvas.some((p) => p[0] === "ap")) salvas = null;
+  // áudio "Automático": o painel escolhe a melhor trilha
+  (salvas || [["ap", "Apresentador", "V2"]].concat(semPart ? [] : [["pt", "Participante 01", "V3"]])).forEach((p) => criarLinha(p[0], p[1], p[2]));
+  $("pGeral").value = "V1";
+  try { $("pGeral").value = localStorage.getItem("ppGeral") || "V1"; } catch (e) { /* sem armazenamento */ }
+  $("pGeral").addEventListener("change", () => { guardar("ppGeral", $("pGeral").value); pintarFotos(); });
+  setTimeout(() => abrirPasso(salvas ? 3 : 1), 0); // quem já preencheu cai direto no botão de montar
+  $("btnMaisApres").addEventListener("click", () => { LISTA_CONFIRMADA = false; criarLinha("ap"); guardarPessoas(); });
   $("btnMaisPart").addEventListener("click", () => {
     LISTA_CONFIRMADA = false;
-    try { localStorage.removeItem("ppSemParticipante"); } catch (e) { /* sem armazenamento */ }
     criarLinha("pt");
-  });
-  $("menuPartic").addEventListener("click", () => {
-    AJUSTE_PEDIDO = false;
-    if ($("btnConcluirPartic")) $("btnConcluirPartic").textContent = "✔ Concluir";
-    const aberto = $("corpoPartic").style.display !== "none";
-    $("corpoPartic").style.display = aberto ? "none" : "block";
-    $("setaPartic").textContent = aberto ? "▸" : "▾";
+    guardarPessoas();
   });
 })();
 
@@ -1024,40 +850,6 @@ async function caminhoDaTrilha(ppro, sequencia, tipo, indice) {
   const clip = await ppro.ClipProjectItem.cast(pi);
   return await clip.getMediaFilePath();
 }
-
-$("btnPodcast").addEventListener("click", () => semPressa(async () => {
-  try {
-    const ppro = require("premierepro");
-    const projeto = await ppro.Project.getActiveProject();
-    const sequencia = await projeto.getActiveSequence();
-    if (!sequencia) return mostrar("Nenhuma sequência ativa.", true);
-
-    mostrar("Lendo os arquivos da sequência...");
-    const wav = await wavDoPodcast(ppro, sequencia);
-    const cams = [];
-    for (const v of camerasUsadas()) cams.push(await caminhoDaTrilha(ppro, sequencia, "V", parseInt(v.slice(1), 10) - 1));
-
-    mostrar("1/2 Conferindo a sincronia (câmeras x áudio dos microfones)...\n(pode levar uns 20 segundos)");
-    const sync = await chamar("/sync", { path: wav, outros: cams });
-    const linhasSync = sync.resultados.map((r, i) =>
-      "V" + (i + 1) + ": " + r.deslocamento.toFixed(3) + " s (confiança " + r.confianca.toFixed(1) + ")");
-
-    mostrar("2/2 Detectando quem fala...\n(pode levar uns 30 segundos)");
-    const fala = await chamar("/speakers", {
-      path: wav,
-      pessoas: PODCAST.pessoas.map((p) => ({ nome: p.nome, canal: p.canal, camera: p.camera, semImagem: !!p.semImagem })),
-    });
-    const tempos = Object.keys(fala.tempo).map((k) => k + ": " + Math.round(fala.tempo[k]) + " s").join(" | ");
-    const amostra = fala.trechos.slice(0, 12).map((t) =>
-      t.ini.toFixed(1) + "-" + t.fim.toFixed(1) + " " + t.quem + " -> " + (t.camera || PODCAST.geral)).join("\n");
-
-    mostrar("Sincronia (atraso de cada câmera em relação ao áudio dos microfones; perto de 0 = ok):\n" +
-      linhasSync.join("\n") + "\n\nTempo falado:\n" + tempos +
-      "\n\nTrechos de câmera: " + fala.trechos.length + "\nPrimeiros:\n" + amostra);
-  } catch (e) {
-    mostrar("Erro na análise do podcast:\n" + (e && e.message ? e.message : e), true);
-  }
-}));
 
 // Trecho do material que a sequência realmente usa (em segundos, no tempo do arquivo de áudio).
 // Se você deixou só um pedaço na sequência, o painel trabalha só nesse pedaço. null = tudo.
@@ -1409,14 +1201,14 @@ async function montarPodcastInterno(limite, opcoes = {}) {
         await tr.setMute(true);
         silenciadas++;
       }
-    } catch (e) { falhaMute = " (não consegui silenciar: " + (e && e.message ? e.message : e) + ")"; }
+    } catch (e) { avisos.push("não consegui silenciar as trilhas que não são microfone: " + (e && e.message ? e.message : e)); }
 
     // tapa sozinho os buracos (trechos sem nenhuma câmera ligada, que aparecem pretos)
     try {
       etapa = "tapar buracos de câmera";
       const rb = await corrigirBuracosSeq(ppro, projeto, sequencia);
       falhaMute += "\nBuracos de câmera: " + (rb.n ? rb.texto : "nenhum");
-    } catch (e) { falhaMute += "\nNão consegui tapar buracos sozinho (use o botão Corrigir buracos): " + (e && e.message ? e.message : e); }
+    } catch (e) { avisos.push("não consegui tapar os trechos pretos (use o botão Corrigir frames pretos): " + (e && e.message ? e.message : e)); }
 
     // resumo do que ficou na sequência
     const linhas = [];
@@ -1425,10 +1217,9 @@ async function montarPodcastInterno(limite, opcoes = {}) {
     for (let i = 0; i < nV; i++) { const q = await (await sequencia.getVideoTrack(i)).getTrackItems(1, false); linhas.push("V" + (i + 1) + ": " + q.length + " clipe(s)"); }
     for (let i = 0; i < nA; i++) { const q = await (await sequencia.getAudioTrack(i)).getTrackItems(1, false); linhas.push("A" + (i + 1) + ": " + q.length + " clipe(s)"); }
     const atrasos = Object.entries(plano.atraso).map(([c, v]) => c + " " + v.valor.toFixed(3) + "s").join(" | ");
-    mostrar("Pronto. Sequência " + nome + " criada (veja no painel Projeto).\n" +
-      totalPecas + " peças de vídeo (3 câmeras), " + keeps.length + " trecho(s) de áudio, " + (await fimSeq()).toFixed(1) + " s (áudio original: " + plano.duracao.toFixed(1) + " s; com imagem em todas as câmeras de " + plano.faixaComImagem[0].toFixed(1) + " a " + plano.faixaComImagem[1].toFixed(1) + " s).\n" +
-      "Atraso das câmeras: " + atrasos + (recorte ? "\nTrecho usado: " + recorte[0].toFixed(1) + " a " + recorte[1].toFixed(1) + " s do material" : "") + (plano.trocasPorDefeito && $("corrigirCam") && $("corrigirCam").value === "1" ? "\nCorreção de câmera: " + (plano.trocasPorDefeito.length ? plano.trocasPorDefeito.length + " troca(s) por tremida/movimento brusco: " + plano.trocasPorDefeito.slice(0, 6).map((x) => { const s = Math.max(0, x.a - (recorte ? recorte[0] : 0)); return Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0") + " " + x.de + "→" + x.para; }).join(", ") + (plano.trocasPorDefeito.length > 6 ? "..." : "") : "nenhum defeito encontrado") : "") + (eq ? "\nVolume equalizado (ajuste em dB): " + Object.entries(eq.ganhos).map(([k, v]) => k + " " + (v > 0 ? "+" : "") + v).join(", ") : "") + "\nTrilhas silenciadas: " + silenciadas + falhaMute +
-      (avisos.length ? "\nAVISOS:\n- " + avisos.join("\n- ") : "\nSem avisos.") + "\n" + linhas.join("\n"));
+    mostrarPronto("Pronto! A sequência \"" + nome + "\" está no painel Projeto.", avisos,
+      totalPecas + " peças de vídeo (" + camerasUsadas().length + " câmeras), " + keeps.length + " trecho(s) de áudio, " + (await fimSeq()).toFixed(1) + " s (áudio original: " + plano.duracao.toFixed(1) + " s; com imagem em todas as câmeras de " + plano.faixaComImagem[0].toFixed(1) + " a " + plano.faixaComImagem[1].toFixed(1) + " s).\n" +
+      "Atraso das câmeras: " + atrasos + (recorte ? "\nTrecho usado: " + recorte[0].toFixed(1) + " a " + recorte[1].toFixed(1) + " s do material" : "") + (plano.trocasPorDefeito && $("corrigirCam") && $("corrigirCam").value === "1" ? "\nCorreção de câmera: " + (plano.trocasPorDefeito.length ? plano.trocasPorDefeito.length + " troca(s) por tremida/movimento brusco: " + plano.trocasPorDefeito.slice(0, 6).map((x) => { const s = Math.max(0, x.a - (recorte ? recorte[0] : 0)); return Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0") + " " + x.de + "→" + x.para; }).join(", ") + (plano.trocasPorDefeito.length > 6 ? "..." : "") : "nenhum defeito encontrado") : "") + (eq ? "\nVolume equalizado (ajuste em dB): " + Object.entries(eq.ganhos).map(([k, v]) => k + " " + (v > 0 ? "+" : "") + v).join(", ") : "") + "\nTrilhas silenciadas: " + silenciadas + falhaMute + "\n" + linhas.join("\n"));
     return true;
   } catch (e) {
     if (e === PARAR_FLUXO) mostrar(e.message); else mostrar("Erro ao " + etapa + ":\n" + (e && e.message ? e.message : e), true);
@@ -1450,25 +1241,142 @@ function popup(titulo, texto, botoes, info) {
     d.addEventListener("click", () => { if (!b.fica) $("popup").style.display = "none"; if (b.acao) b.acao(); });
     area.appendChild(d);
   }
-  // a pergunta aparece SEMPRE logo abaixo da barra do topo, em qualquer aba (antes ficava escondida na aba Podcast)
-  try { const c = $("carregando"), pp = $("popup"); if (c && c.parentNode && pp) c.parentNode.insertBefore(pp, c.nextSibling); } catch (e) { /* segue */ }
   $("popup").style.display = "block";
   if (!info) { try { mostrar("Preciso da sua resposta: veja a pergunta aqui em cima ↑"); } catch (e) { /* segue */ } }
-  try { window.scrollTo(0, 0); document.documentElement.scrollTop = 0; document.body.scrollTop = 0; } catch (e) { /* segue */ }
+  rolarPara(0);
 }
 
 let AJUSTE_PEDIDO = false; // true quando o painel abriu esta seção no meio de uma montagem
-function recolherParticipantes() {
-  $("corpoPartic").style.display = "none";
-  $("setaPartic").textContent = "▸";
-}
 function abrirParticipantes() {
   AJUSTE_PEDIDO = true;
-  if ($("btnConcluirPartic")) $("btnConcluirPartic").textContent = "✔ Concluir e montar o podcast";
-  $("corpoPartic").style.display = "block";
-  $("setaPartic").textContent = "▾";
-  try { $("menuPartic").scrollIntoView(); } catch (e) { /* segue */ }
+  abrirPasso(1);
+  $("btnPasso1").textContent = "Pronto, montar o podcast";
+  rolarPara(0);
 }
+
+// ---- Podcast em passos: um aberto por vez; os já vistos fecham com um ✓ e um resumo
+let PASSO = 1, LONGE = 1; // aberto agora; o mais adiante a que a pessoa já chegou
+function abrirPasso(n) {
+  PASSO = n; LONGE = Math.max(LONGE, n);
+  $("fimPodcast").style.display = "none"; $("passos").style.display = "block";
+  $("btnPasso1").textContent = "Pronto, próximo";
+  const nomes = lerPessoas().pessoas.map((p) => p.nome);
+  const ritmo = document.querySelector('#passo2 [data-v="' + $("pRitmo").value + '"] .rnome');
+  const resumo = { 1: nomes.length > 1 ? nomes.slice(0, -1).join(", ") + " e " + nomes[nomes.length - 1] : nomes.join(""), 2: ritmo ? ritmo.textContent : "", 3: "" };
+  for (const k of [1, 2, 3]) {
+    const aberto = k === n, feito = !aberto && k < LONGE;
+    $("passo" + k).className = "passo_ " + (aberto ? "aberto" : feito ? "feito" : "depois");
+    $("passoN" + k).textContent = feito ? "✓" : String(k);
+    $("passoR" + k).textContent = feito ? resumo[k] : "";
+    $("passoM" + k).style.display = feito ? "block" : "none";
+    $("passoC" + k).style.display = aberto ? "block" : "none";
+  }
+}
+for (const k of [1, 2, 3]) $("passoT" + k).addEventListener("click", () => { if (k !== PASSO) { AJUSTE_PEDIDO = false; abrirPasso(k); } });
+$("btnPasso1").addEventListener("click", () => {
+  guardarPessoas();
+  LISTA_CONFIRMADA = true;
+  const montar = AJUSTE_PEDIDO; // aberto no meio de uma montagem: monta de novo já com os ajustes
+  AJUSTE_PEDIDO = false;
+  abrirPasso(montar || LONGE > 2 ? 3 : 2);
+  rolarPara(0);
+  if (montar) semPressa(fluxoPodcastCompleto);
+});
+$("btnPasso2").addEventListener("click", () => { abrirPasso(3); rolarPara(0); });
+$("menuPodOp").addEventListener("click", () => {
+  const abrir = $("corpoPodOp").style.display === "none";
+  $("corpoPodOp").style.display = abrir ? "block" : "none";
+  $("setaPodOp").textContent = abrir ? "▾" : "▸";
+});
+
+// ---- pedaço da sequência: In/Out marcados ou clipes selecionados (null = nada marcado)
+let TRECHO_POD = null; // null = o que estiver marcado; "seq" ou "inout" quando a pessoa escolhe no botão
+async function trechoMarcado(seq, soMostrar) {
+  const sec = async (f) => { const t = await f(); return t && t.seconds !== undefined ? t.seconds : Number(t); };
+  try {
+    const fim = await sec(() => seq.getEndTime());
+    const pin = await sec(() => seq.getInPoint()), pout = await sec(() => seq.getOutPoint());
+    if (pout > pin + 0.5 && (pin > 0.01 || pout < fim - 0.01)) return { a: pin, b: pout, texto: "entre os pontos In e Out" };
+    const sel = await seq.getSelection();
+    const its = sel ? await sel.getTrackItems() : [];
+    if (!its || !its.length) return null;
+    const texto = its.length === 1 ? "só no clipe selecionado" : "só nos " + its.length + " clipes selecionados";
+    if (soMostrar && its.length > 40) return { texto }; // ler o tempo de muitos clipes a toda hora pesaria no Premiere
+    let a = Infinity, b = -Infinity;
+    for (const it of its) { a = Math.min(a, await sec(() => it.getStartTime())); b = Math.max(b, await sec(() => it.getEndTime())); }
+    return b > a + 0.5 ? { a, b, texto } : null;
+  } catch (e) { return null; }
+}
+function pintarTrecho(r) {
+  const pedaco = TRECHO_POD ? TRECHO_POD === "inout" : !!r;
+  marcarChip("podTrecho", pedaco ? "inout" : "seq");
+  const m = (t) => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
+  $("podTrechoInfo").textContent = !pedaco ? "" : !r ? "Marque o pedaço na timeline: tecla I no começo e tecla O no fim. Ou selecione os clipes."
+    : "Vou cortar " + r.texto + (r.b !== undefined ? " (de " + m(r.a) + " até " + m(r.b) + ")." : ".");
+}
+document.querySelectorAll("#podTrecho .chip").forEach((c) => c.addEventListener("click", () => { TRECHO_POD = c.getAttribute("data-v"); pintarTrecho(ULTIMO_TRECHO); }));
+const mudouOnde = () => { $("podTrechoCaixa").style.display = $("pOnde").value === "brutos" ? "none" : "block"; }; // do zero, usa sempre os arquivos inteiros
+$("pOnde").addEventListener("change", mudouOnde); setTimeout(mudouOnde, 0);
+
+// ---- olha a sequência aberta enquanto a aba Podcast está na tela: nome, pedaço marcado e foto das câmeras
+let SEQ_VISTA = "", FOTOS_DE = "", OLHANDO = false, ULTIMO_TRECHO = null;
+async function tirarFotos(ppro, seq, id) {
+  const nV = await seq.getVideoTrackCount();
+  const s = async (f) => { const t = await f(); return t && t.seconds !== undefined ? t.seconds : Number(t); };
+  for (let i = 0; i < Math.min(nV, 4); i++) {
+    if (ocupado || id !== SEQ_VISTA) return;
+    try {
+      const it = (await (await seq.getVideoTrack(i)).getTrackItems(1, false))[0];
+      if (!it) continue;
+      const path = await (await ppro.ClipProjectItem.cast(await it.getProjectItem())).getMediaFilePath();
+      const t = await s(() => it.getInPoint()) + (await s(() => it.getEndTime()) - await s(() => it.getStartTime())) / 2;
+      const d = await (await falar(SERVICO + "/foto_camera", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, t }) })).json();
+      if (d.foto && id === SEQ_VISTA) { FOTOS["V" + (i + 1)] = SERVICO + "/painel/img/" + d.foto; pintarFotos(); }
+    } catch (e) { /* sem foto: fica só o nome da trilha */ }
+  }
+}
+async function olharSequencia() {
+  if (ocupado || OLHANDO || !$("Podcast").className.includes("visivel")) return;
+  OLHANDO = true;
+  try {
+    let ppro = null, seq = null;
+    try { ppro = require("premierepro"); const p = await ppro.Project.getActiveProject(); seq = p ? await p.getActiveSequence() : null; } catch (e) { seq = null; }
+    $("seqAberta").className = seq ? "seq" : "seq falta";
+    $("seqRotulo").textContent = seq ? "Sequência aberta" : "Nenhuma sequência aberta";
+    $("seqNome").textContent = seq ? seq.name : "Abra a sequência do podcast na timeline";
+    const id = seq ? String(seq.guid) : "";
+    if (id !== SEQ_VISTA) {
+      SEQ_VISTA = id; FOTOS_DE = ""; FOTOS = {}; TRECHO_POD = null; pintarFotos();
+    }
+    if (seq && FOTOS_DE !== id) { FOTOS_DE = id; tirarFotos(ppro, seq, id).catch(() => { /* segue sem fotos */ }); }
+    ULTIMO_TRECHO = seq ? await trechoMarcado(seq, true) : null;
+    pintarTrecho(ULTIMO_TRECHO);
+  } finally { OLHANDO = false; }
+}
+setInterval(olharSequencia, 2500);
+$("abaPodcast").addEventListener("click", () => {
+  if (!ocupado) abrirPasso(PASSO); // sai da tela "Podcast montado!"
+  FOTOS_DE = ""; setTimeout(olharSequencia, 0); // confere as fotos de novo: a pessoa pode ter trocado os vídeos
+});
+
+// ---- tela "Podcast montado!"
+let ORIGEM_POD = null; // sequência de onde saiu a última montagem
+function mostrarFim(texto) {
+  $("fimTexto").textContent = texto;
+  $("passos").style.display = "none"; $("fimPodcast").style.display = "block";
+  rolarPara(0);
+}
+document.querySelectorAll("#fimPodcast [data-ir]").forEach((b) => b.addEventListener("click", () => $("aba" + b.getAttribute("data-ir")).click()));
+$("btnMudarCortes").addEventListener("click", async () => {
+  abrirPasso(2);
+  try { // volta para a original: refazer em cima da cópia já cortada daria corte em cima de corte
+    const p = await require("premierepro").Project.getActiveProject();
+    const s = (await p.getSequences()).find((x) => String(x.guid) === ORIGEM_POD);
+    if (!s) throw new Error("sumiu");
+    await p.openSequence(s); await p.setActiveSequence(s);
+    mostrar("Voltei para a sequência original. Escolha o ritmo e monte de novo.");
+  } catch (e) { mostrar("Abra a sequência original na timeline e monte de novo.", true); }
+});
 
 // Botão "Montar podcast completo": 1) sincroniza, 2) corta as câmeras, 3) oferece refinar.
 async function fluxoPodcastCompleto() {
@@ -1488,9 +1396,14 @@ async function fluxoPodcastCompleto() {
     const cams = camerasUsadas();
     if (cams.length < 2) {
       return popup("Não há câmeras para cortar",
-        "Só uma câmera foi escolhida (" + cams.join(", ") + "), então não existe troca de câmera a fazer. Em \"Selecionar participantes e apresentador\", escolha um vídeo diferente para cada pessoa.",
+        "Só uma câmera foi escolhida (" + cams.join(", ") + "), então não existe troca de câmera a fazer. Em \"Quem aparece?\", escolha um vídeo diferente para cada pessoa.",
         [{ rotulo: "Abrir participantes e apresentador", cor: "azul", acao: abrirParticipantes }, { rotulo: "Fechar" }], true);
     }
+
+    if (TRECHO_POD === "inout" && $("pOnde").value !== "brutos" && !(await trechoMarcado(origem))) {
+      return mostrar("Marque antes o pedaço na timeline: tecla I no começo e tecla O no fim. Ou escolha Vídeo todo.", true);
+    }
+    ORIGEM_POD = String(origem.guid);
 
     // PASSO 1: sincronia
     etapa = "conferir a sincronia";
@@ -1507,7 +1420,7 @@ async function fluxoPodcastCompleto() {
         try { nome = origem.name || ""; nV = await origem.getVideoTrackCount(); nA = await origem.getAudioTrackCount(); } catch (x) { /* segue */ }
         mostrar("Parei: a sequência aberta não bate com as trilhas escolhidas.");
         return popup("A sequência aberta não bate com as trilhas escolhidas",
-          "A sequência ativa" + (nome ? " (" + nome + ")" : "") + " tem " + nV + " trilha(s) de vídeo e " + nA + " de áudio, mas as caixas pedem: " + m.split("trilhas:")[1].split(".")[0].trim() + ". Abra a sequência original do podcast (a que tem as câmeras e os microfones) ou ajuste os números V e A em \"Selecionar participantes e apresentador\".",
+          "A sequência ativa" + (nome ? " (" + nome + ")" : "") + " tem " + nV + " trilha(s) de vídeo e " + nA + " de áudio, mas as caixas pedem: " + m.split("trilhas:")[1].split(".")[0].trim() + ". Abra a sequência original do podcast (a que tem as câmeras e os microfones) ou ajuste as câmeras em \"Quem aparece?\" e os microfones em Mais opções.",
           [{ rotulo: "Ajustar participantes e apresentador", cor: "azul", acao: abrirParticipantes }, { rotulo: "Fechar" }], true);
       }
       throw e;
@@ -1522,7 +1435,7 @@ async function fluxoPodcastCompleto() {
     const resumoSync = naSequencia ? "Usei a sincronia que já está na sua sequência."
       : jaSincronizado
       ? "Os materiais já estavam sincronizados; fui direto para os cortes."
-      : "Sincronia ajustada na sequência nova (atrasos: " + sync.resultados.map((r, i) => cams[i] + " " + r.deslocamento.toFixed(2) + " s").join(", ") + ").";
+      : "Acertei a sincronia das câmeras na sequência nova.";
 
     // PASSO 2: cortes automáticos de câmera (já considera a sincronia)
     etapa = "cortar as câmeras";
@@ -1530,9 +1443,7 @@ async function fluxoPodcastCompleto() {
     const ok = naSequencia ? await montarNaSequencia() : await montarPodcast(Infinity);
     if (!ok) return;
 
-    popup("Cortes prontos",
-      resumoSync + " Os cortes foram feitos automaticamente. Quer refinar mais? Em \"Selecionar participantes e apresentador\" você muda quem é apresentador e quanto a imagem dele é priorizada; depois clique em \"Montar podcast completo\" de novo.",
-      [{ rotulo: "Refinar cortes", cor: "azul", acao: abrirParticipantes }, { rotulo: "Está bom assim", cor: "verde" }], true);
+    mostrarFim(naSequencia ? "A sequência nova já está aberta na timeline." : resumoSync + " A sequência nova está no painel Projeto: dê dois cliques nela para abrir.");
   } catch (e) {
     if (e === PARAR_FLUXO) mostrar(e.message); else mostrar("Erro ao " + etapa + ":\n" + (e && e.message ? e.message : e), true);
   } finally {
@@ -1541,132 +1452,6 @@ async function fluxoPodcastCompleto() {
 }
 $("btnPodcastTudo").addEventListener("click", () => semPressa(fluxoPodcastCompleto));
 
-// --- Legendas do podcast: transcrição por palavra (só os microfones) ---------
-$("btnLegendasPodcast").addEventListener("click", () => semPressa(async () => {
-  let relogio = null;
-  try {
-    const ppro = require("premierepro");
-    const projeto = await ppro.Project.getActiveProject();
-    const sequencia = await projeto.getActiveSequence();
-    if (!sequencia) return mostrar("Nenhuma sequência ativa.", true);
-    AUTO = null;
-    await garantirAudio(ppro, sequencia);
-    const wav = await wavDoPodcast(ppro, sequencia);
-
-    const inicio = Date.now();
-    const texto = "Transcrevendo as falas (microfones de " + PODCAST.pessoas.map((p) => p.nome).join(", ") +
-      ").\nNa primeira vez leva uns 25 minutos neste computador; depois fica guardado e é rápido.\nNão feche o Premiere.";
-    relogio = setInterval(() => {
-      const s = Math.round((Date.now() - inicio) / 1000);
-      mostrar(texto + "\nTempo decorrido: " + Math.floor(s / 60) + " min " + (s % 60) + " s");
-    }, 1000);
-
-    const r = await chamar("/legendas_podcast", {
-      path: wav,
-      pessoas: PODCAST.pessoas.map((p) => ({ nome: p.nome, canal: p.canal, camera: p.camera, semImagem: !!p.semImagem })),
-      model: $("modelo").value, device: $("dispositivo").value, language: "pt", reuse: true,
-    });
-    clearInterval(relogio); relogio = null;
-
-    let importou = false;
-    try { await projeto.importFiles([r.padrao, r.curtas]); importou = true; } catch (e) { importou = false; }
-    const nomeDe = (c) => c.split(/[\\/]/).pop();
-    mostrar("Pronto" + (r.reaproveitou ? " (usei a transcrição já guardada)" : "") + ".\n" +
-      r.palavras + " palavras reconhecidas.\n\n" +
-      "1) " + nomeDe(r.padrao) + " (" + r.legendasPadrao + " legendas, frases em uma linha)\n" +
-      "2) " + nomeDe(r.curtas) + " (" + r.legendasCurtas + " legendas, 1 a 2 palavras por vez)\n\n" +
-      (importou ? "Os dois já estão no painel Projeto. " : "Não consegui importar sozinho; estão na pasta do áudio. ") +
-      "Arraste o que quiser para a timeline da sequência PODCAST.");
-  } catch (e) {
-    mostrar("Erro nas legendas do podcast:\n" + (e && e.message ? e.message : e), true);
-  } finally {
-    if (relogio) clearInterval(relogio);
-  }
-}));
-
-// --- Teste: inserir um template de texto (.mogrt) e ler seus controles -------
-// Trabalha numa sequência de RASCUNHO nova; não mexe na sua sequência.
-const MOGRT_TESTE = "C:\\Users\\Danilo\\AppData\\Roaming\\Adobe\\Common\\Motion Graphics Templates\\AutoCut Teste.mogrt";
-
-function nomesDe(o) {
-  const r = new Set();
-  let p = o;
-  for (let i = 0; p && i < 4; i++) { Object.getOwnPropertyNames(p).forEach((n) => r.add(n)); p = Object.getPrototypeOf(p); }
-  return Array.from(r).filter((n) => !/^(constructor|__|has|is(Proto|Prop)|property|toLocale|toString|valueOf)/.test(n)).sort();
-}
-
-$("btnMogrtTeste").addEventListener("click", () => semPressa(async () => {
-  const L = [];
-  let etapa = "começando";
-  try {
-    const ppro = require("premierepro");
-    const projeto = await ppro.Project.getActiveProject();
-    const origem = await projeto.getActiveSequence();
-    etapa = "achar um vídeo para a sequência de rascunho";
-    const caminho = await caminhoDaTrilha(ppro, origem, "V", 0);
-    const achado = await acharClipe(ppro, projeto, caminho);
-    if (!achado) throw new Error("vídeo não está no projeto");
-    const t0 = await ppro.TickTime.createWithSeconds(0);
-    const t1 = await ppro.TickTime.createWithSeconds(30);
-    await executar(projeto, "Teste: entrada e saída", () => achado.clip.createSetInOutPointsAction(t0, t1));
-    etapa = "criar a sequência de rascunho";
-    const seq = await projeto.createSequenceFromMedia("TESTE TEMPLATE", achado.clip);
-    await dormir(1000);
-    await executar(projeto, "Teste: limpar", () => achado.clip.createClearInOutPointsAction());
-    const editor = await ppro.SequenceEditor.getEditor(seq);
-
-    etapa = "inserir o template";
-    const tPos = await ppro.TickTime.createWithSeconds(2);
-    let r;
-    try {
-      r = await editor.insertMogrtFromPath(MOGRT_TESTE, tPos, 2, 2);
-      L.push("insertMogrtFromPath respondeu: " + (Array.isArray(r) ? "lista de " + r.length : typeof r));
-    } catch (e) { L.push("insertMogrtFromPath ERRO: " + (e && e.message ? e.message : e)); }
-    await dormir(1500);
-
-    etapa = "ler o clipe inserido";
-    const nV = await seq.getVideoTrackCount();
-    L.push("Trilhas de vídeo: " + nV);
-    let alvo = null;
-    for (let i = 0; i < nV; i++) {
-      const q = await (await seq.getVideoTrack(i)).getTrackItems(1, false);
-      L.push("V" + (i + 1) + ": " + q.length + " clipe(s)");
-      if (i === 2 && q.length) alvo = q[0];
-    }
-    if (!alvo) throw new Error("o template não apareceu em V3");
-
-    etapa = "ler os controles do template";
-    L.push("Métodos do clipe: " + nomesDe(alvo).join(", "));
-    const cadeia = await alvo.getComponentChain();
-    L.push("Métodos da cadeia: " + nomesDe(cadeia).join(", "));
-    const n = await cadeia.getComponentCount();
-    L.push("Componentes: " + n);
-    for (let i = 0; i < n; i++) {
-      const comp = await cadeia.getComponentAtIndex(i);
-      if (i === 0) L.push("Métodos do componente: " + nomesDe(comp).join(", "));
-      let nome = "?";
-      try { nome = await comp.getDisplayName(); } catch (e) { try { nome = await comp.getMatchName(); } catch (e2) { /* sem nome */ } }
-      let np = "?";
-      try { np = await comp.getParamCount(); } catch (e) { /* sem contagem */ }
-      L.push("- componente " + i + ": " + nome + " | parâmetros: " + np);
-      if (typeof np === "number") {
-        for (let j = 0; j < Math.min(np, 12); j++) {
-          try {
-            const p = await comp.getParam(j);
-            if (i === 0 && j === 0) L.push("Métodos do parâmetro: " + nomesDe(p).join(", "));
-            let pn = p.displayName || p.name || "?";
-            let v = "?";
-            try { v = await p.getValue(); } catch (e) { /* sem valor */ }
-            L.push("    · " + pn + " = " + (typeof v === "object" ? JSON.stringify(v).slice(0, 60) : String(v).slice(0, 60)));
-          } catch (e) { L.push("    · parâmetro " + j + ": erro " + (e && e.message ? e.message : e)); }
-        }
-      }
-    }
-    mostrar(L.join("\n"));
-  } catch (e) {
-    mostrar("Erro ao " + etapa + ":\n" + (e && e.message ? e.message : e) + "\n\n" + L.join("\n"), true);
-  }
-}));
 
 // --- Legendas estilizadas: funciona em QUALQUER sequência ---------------------------
 // Acha o áudio da fala (qualquer trilha), transcreve só o trecho pedido e coloca os
@@ -1681,7 +1466,7 @@ const legendar = (modo) => () => semPressa(async () => {
     return p.length === 1 ? p[0] : p.length === 2 ? p[0] * 60 + p[1] : p[0] * 3600 + p[1] * 60 + p[2];
   };
   const sec = async (f) => { const t = await f(); return t && t.seconds !== undefined ? t.seconds : Number(t); };
-  const ESTILO = ($("estEstilo") && $("estEstilo").value) || "aleatorio";
+  const ESTILO = ($("estEstilo") && $("estEstilo").value) || "Editorial dourado";
   const AJUSTE = parseFloat(String(($("estAjuste") && $("estAjuste").value) || "0").replace(",", "."));
   const ESCOLHA_AUDIO = ($("estAudio") && $("estAudio").value) || "auto";
   try {
@@ -1764,7 +1549,7 @@ const legendar = (modo) => () => semPressa(async () => {
       try {
         t = await chamar("/palavras_trecho", {
           path: arquivo, inicio: fonteA, fim: fonteB,
-          model: $("modelo").value, device: $("dispositivo").value, language: "pt",
+          model: "small", device: "cpu", language: "pt",
         });
       } finally { clearInterval(relogio); }
       if (!t.palavras) continue; // sem fala neste pedaço
@@ -1940,177 +1725,7 @@ const legendar = (modo) => () => semPressa(async () => {
     mostrar("Erro ao " + etapa + ":\n" + (e && e.message ? e.message : e), true);
   }
 });
-$("btnLegSeq").addEventListener("click", legendar("seq"));
-$("btnLegInOut").addEventListener("click", legendar("inout"));
-
-// --- Lista todos os clipes de uma trilha de vídeo (V3) da sequência ativa ----
-$("btnListaV3").addEventListener("click", async () => {
-  try {
-    const ppro = require("premierepro");
-    const projeto = await ppro.Project.getActiveProject();
-    const seq = await projeto.getActiveSequence();
-    const q = await (await seq.getVideoTrack(2)).getTrackItems(1, false);
-    const linhas = ["Sequência " + seq.name + " | V3: " + q.length + " clipe(s)"];
-    for (let i = 0; i < q.length; i++) {
-      const s = await q[i].getStartTime(), e = await q[i].getEndTime();
-      let nome = "?";
-      try { nome = await q[i].getName(); } catch (x) { /* sem nome */ }
-      linhas.push((i + 1) + ": " + s.seconds.toFixed(2) + " → " + e.seconds.toFixed(2) + " (" + (e.seconds - s.seconds).toFixed(2) + " s) " + nome);
-    }
-    mostrar(linhas.join("\n"));
-  } catch (e) {
-    mostrar("Erro:\n" + (e && e.message ? e.message : e), true);
-  }
-});
-
-// --- Sondagem avançada: quais comandos existem em sequência/trilha/clipe ----
-$("btnMetodos").addEventListener("click", async () => {
-  try {
-    const ppro = require("premierepro");
-    const projeto = await ppro.Project.getActiveProject();
-    const seq = await projeto.getActiveSequence();
-    const trilha = await seq.getAudioTrack(1);
-    const itens = await trilha.getTrackItems(1, false);
-    const editor = await ppro.SequenceEditor.getEditor(seq);
-    const nomes = (o) => {
-      const r = new Set();
-      let p = o;
-      for (let i = 0; p && i < 4; i++) { Object.getOwnPropertyNames(p).forEach((n) => r.add(n)); p = Object.getPrototypeOf(p); }
-      return Array.from(r).filter((n) => !/^(constructor|__)/.test(n)).sort();
-    };
-    mostrar("SEQUÊNCIA:\n" + nomes(seq).join(", ") + "\n\nTRILHA:\n" + nomes(trilha).join(", ") +
-      "\n\nCLIPE DA TIMELINE:\n" + nomes(itens[0]).join(", ") + "\n\nEDITOR:\n" + nomes(editor).join(", "));
-  } catch (e) {
-    mostrar("Erro:\n" + (e && e.message ? e.message : e), true);
-  }
-});
-
-// --- Passo 2: detectar silêncios pelo serviço local -----------------------
-$("btnSilencios").addEventListener("click", async () => {
-  const caminho = await obterCaminho();
-  if (!caminho) return;
-  mostrar("Analisando o áudio...");
-  try {
-    const r = await chamar("/silences", {
-      path: caminho,
-      noiseDb: lerNumero("limite", -31),
-      minSilence: lerNumero("minimo", 0.5),
-      padding: lerNumero("respiro", 0.25),
-    });
-    const removido = r.silences.reduce((soma, [a, b]) => soma + (b - a), 0);
-    const linhas = r.keep.slice(0, 15).map(
-      ([a, b], i) => (i + 1) + ". " + segundos(a) + " → " + segundos(b)
-    );
-    mostrar(
-      r.keep.length + " trechos para manter, " + r.silences.length +
-      " silêncios (" + segundos(removido) + " de " + segundos(r.duration) + ").\n\n" +
-      linhas.join("\n") + (r.keep.length > 15 ? "\n..." : "")
-    );
-    // Próximo passo: usar r.keep para montar a sequência cortada no Premiere.
-  } catch (e) {
-    mostrar(e.message, true);
-  }
-});
-
-// --- Passo 3: gerar legendas pelo serviço local ---------------------------
-$("btnLegendas").addEventListener("click", async () => {
-  const caminho = await obterCaminho();
-  if (!caminho) return;
-  mostrar("Transcrevendo... na primeira vez o modelo é baixado, então pode demorar.");
-  try {
-    const r = await chamar("/transcribe", {
-      path: caminho,
-      model: $("modelo").value,
-      device: $("dispositivo").value,
-      language: "pt",
-    });
-    mostrar(r.segments + " legendas salvas em:\n" + r.srt);
-    // Próximo passo: importar o .srt e criar a faixa de legendas na sequência.
-  } catch (e) {
-    mostrar(e.message, true);
-  }
-});
-
-
-// --- Recorte vertical: sondagem do que o Premiere permite ------------------
-$("btnSondaVertical").addEventListener("click", () => semPressa(async () => {
-  let etapa = "começando";
-  const out = [];
-  const nomes = (o) => {
-    const r = new Set();
-    let p = o;
-    for (let i = 0; p && i < 4; i++) { Object.getOwnPropertyNames(p).forEach((n) => r.add(n)); p = Object.getPrototypeOf(p); }
-    return Array.from(r).filter((n) => !/^(constructor|__)/.test(n)).sort();
-  };
-  try {
-    const ppro = require("premierepro");
-    const projeto = await ppro.Project.getActiveProject();
-    const seq = await projeto.getActiveSequence();
-    if (!seq) return mostrar("Nenhuma sequência ativa.", true);
-    out.push("PROJETO: " + nomes(projeto).filter((n) => /equence|reate|ettings|mport/i.test(n)).join(", "));
-    out.push("SEQUÊNCIA: " + nomes(seq).filter((n) => /ettings|ize|rame|ave|reate|et[A-Z]/.test(n)).join(", "));
-    etapa = "ler as configurações da sequência";
-    try {
-      const cfg = await seq.getSettings();
-      out.push("CONFIG: " + nomes(cfg).join(", "));
-      for (const n of ["getVideoFrameRect", "getVideoFrameWidth", "getVideoFrameHeight"]) {
-        if (typeof cfg[n] === "function") { try { out.push("  " + n + " = " + JSON.stringify(await cfg[n]())); } catch (e) { out.push("  " + n + " erro " + e.message); } }
-      }
-    } catch (e) { out.push("getSettings: " + (e && e.message ? e.message : e)); }
-    try {
-      const fr = await seq.getFrameSize();
-      out.push("FRAME: " + JSON.stringify(fr));
-    } catch (e) { out.push("getFrameSize: " + (e && e.message ? e.message : e)); }
-
-    etapa = "ler o clipe de V1";
-    const t = await seq.getVideoTrack(0);
-    const itens = await t.getTrackItems(1, false);
-    if (!itens.length) return mostrar(out.join("\n") + "\n\nV1 sem clipes.", false);
-    const clipe = itens[0];
-    out.push("CLIPE: " + nomes(clipe).filter((n) => /omponent|cale|osition|rop|ransform/i.test(n)).join(", "));
-    const cadeia = await clipe.getComponentChain();
-    const nc = cadeia.getComponentCount();
-    for (let i = 0; i < nc; i++) {
-      const comp = cadeia.getComponentAtIndex(i);
-      let nome = "";
-      try { nome = await comp.getMatchName(); } catch (e) { nome = "?"; }
-      let np = 0;
-      try { np = comp.getParamCount(); } catch (e) { /* nada */ }
-      const ps = [];
-      for (let j = 0; j < np; j++) {
-        try {
-          const p = comp.getParam(j);
-          let v = "";
-          try { v = JSON.stringify(await p.getStartValue()); } catch (e) { v = "(sem valor)"; }
-          ps.push((p.displayName || p.name || j) + "=" + v);
-        } catch (e) { ps.push(j + ":erro"); }
-      }
-      out.push("COMPONENTE " + i + " " + nome + ": " + ps.join("; "));
-    }
-    // detalhes dos campos Posição e Escala (componente Motion)
-    try {
-      const mov = cadeia.getComponentAtIndex(1);
-      for (const j of [0, 1]) {
-        const p = mov.getParam(j);
-        out.push("PARAM " + j + " métodos: " + nomes(p).join(", "));
-        for (const n of ["getValue", "getStartValue", "getKeyframeListAsTickTimes", "areKeyframesSupported", "isTimeVarying"]) {
-          if (typeof p[n] === "function") {
-            try {
-              const v = await p[n]();
-              const desc = v && typeof v === "object" ? "{" + nomes(v).filter((k) => !/^(has|is|prop|to|value)/.test(k)).join(",") + "} " + JSON.stringify(v) + " x=" + v.x + " y=" + v.y + " val=" + (v.value && JSON.stringify(v.value)) : String(v);
-              out.push("  " + n + " -> " + desc);
-            } catch (e) { out.push("  " + n + " erro: " + (e && e.message ? e.message : e)); }
-          }
-        }
-      }
-      out.push("PointF: " + (typeof ppro.PointF) + "  Constants: " + (ppro.Constants ? Object.keys(ppro.Constants).join(",") : "nenhum"));
-    } catch (e) { out.push("detalhes do Motion: " + (e && e.message ? e.message : e)); }
-    mostrar(out.join("\n"));
-  } catch (e) {
-    mostrar(out.join("\n") + "\n\nErro ao " + etapa + ":\n" + (e && e.message ? e.message : e), true);
-  }
-}));
-
+$("btnLegCriar").addEventListener("click", () => legendar(chipLigado("legTrecho"))());
 
 // --- Recorte vertical 9:16: monta a sequência e enquadra o rosto de quem fala ---
 const KF_FONTE = true; // pontos de movimento no tempo da mídia de origem do clipe
@@ -2413,16 +2028,15 @@ async function fluxoVertical(modo, janela) { // modo: "seq" (tudo), "inout" (pon
         await dormir(150);
       }
     }
-    mostrar("Pronto: sequência " + nome + " (" + LARG + "x" + ALT + "), " + pecas.length + " trechos x " + camerasOrdem.length + " câmeras, " + (FIM - INICIO).toFixed(0) + " s." +
+    mostrarPronto("Pronto! A sequência \"" + nome + "\" está no painel Projeto.", avisos, LARG + "x" + ALT + ", " + pecas.length + " trechos x " + camerasOrdem.length + " câmeras, " + (FIM - INICIO).toFixed(0) + " s." +
       (movOk ? " O enquadramento acompanha o rosto em " + movOk + " trechos (" + SEGUIR + ")." : "") + "\n" +
-      (avisos.length ? "AVISOS:\n- " + avisos.join("\n- ") + "\n" : "") + resumo.slice(0, 12).join("\n"));
+      resumo.slice(0, 12).join("\n"));
   } catch (e) {
     mostrar((avisos.length ? "Avisos:\n- " + avisos.join("\n- ") + "\n\n" : "") + "Erro ao " + etapa + ":\n" + (e && e.message ? e.message : e), true);
   }
 }
 
-$("btnVertSeq").addEventListener("click", () => semPressa(() => fluxoVertical("seq")));
-$("btnVertInOut").addEventListener("click", () => semPressa(() => fluxoVertical("inout")));
+$("btnVertCriar").addEventListener("click", () => semPressa(() => fluxoVertical(chipLigado("vertTrecho"))));
 
 // --- Trechos com chance de viralizar: sugere, você escolhe e converte ---
 async function arquivoParaSequencia(ppro, seq, wav) { // converte "tempo do arquivo de áudio" em "tempo da sequência"
@@ -2713,7 +2327,7 @@ let VIRAL_DUR = "30-60";
   const bs = Array.from(caixa.children);
   bs.forEach((b) => b.addEventListener("click", () => {
     VIRAL_DUR = b.getAttribute("data-d");
-    bs.forEach((o) => { o.style.backgroundColor = o === b ? "#4a3fa0" : ""; });
+    bs.forEach((o) => o.classList.toggle("on", o === b));
   }));
 })();
 
@@ -2727,7 +2341,7 @@ async function transcreverAuto(ppro, projeto, sequencia, wav, pessoas) {
   try {
     await chamar("/legendas_podcast", {
       path: wav, pessoas,
-      model: $("modelo").value, device: $("dispositivo").value, language: "pt", reuse: true,
+      model: "small", device: "cpu", language: "pt", reuse: true,
     });
   } finally { clearInterval(id); }
 }
@@ -2998,36 +2612,166 @@ $("menuSilAv").addEventListener("click", () => {
   $("setaSilAv").textContent = aberto ? "▸" : "▾";
 });
 
-// menu "Avançado" da aba Avançado: mídia, legendas simples, transcrição e teste ficam recolhidos
-$("menuAvTec").addEventListener("click", () => {
-  const corpo = $("corpoAvTec"), aberto = corpo.style.display !== "none";
-  corpo.style.display = aberto ? "none" : "block";
-  $("setaAvTec").textContent = aberto ? "▸" : "▾";
-});
-
 // --- Abas do painel ---------------------------------------------------------
+const marcarChip = (id, valor) => document.querySelectorAll("#" + id + " .chip").forEach((c) => c.classList.toggle("on", c.getAttribute("data-v") === valor));
+const chipLigado = (id) => document.querySelector("#" + id + " .chip.on").getAttribute("data-v");
+
+const AJUDA = {
+  Inicio: "1. No Premiere, abra a sequência em que você vai trabalhar.\n2. Aqui, clique no que você quer fazer.\n3. Ajuste as opções e clique no botão colorido, embaixo.\n\nFicou em dúvida numa aba? Clique no ? dela.",
+  Podcast: "1. Na sequência, deixe cada câmera numa trilha de vídeo (V1, V2, V3) e os microfones nas trilhas de áudio, já sincronizados.\n2. Siga os 3 passos: quem aparece, o ritmo dos cortes e montar.\n3. Sai uma cópia com os cortes; a original não muda.\n\nPara mudar um passo, clique nele. Os microfones são achados sozinhos; se errar, escolha em Mais opções.",
+  Legendas: "1. Abra a sequência com a fala e deixe uma trilha de vídeo vazia para as legendas.\n2. Escolha um modelo e o trecho.\n3. Clique em Criar legendas, corrija o texto e confirme.\n\nPara mudar uma legenda pronta, clique nela na timeline e use Editar.",
+  Criativos: "Criativo é uma frase animada sobre uma imagem.\n\n1. Na timeline, marque o trecho: cursor no começo e tecla I, cursor no fim e tecla O.\n2. Escolha a imagem e escreva a frase, ou clique em Escrever o que foi dito.\n3. Confira a prévia e clique em Criar criativo.",
+  Vertical: "1. Abra a sequência do podcast já montada, com os cortes de câmera.\n2. Escolha o formato e o quanto a imagem acompanha o rosto.\n3. Clique em Converter. Sai uma sequência nova; a original não muda.",
+  Virais: "1. Abra a sequência do podcast.\n2. Escolha a duração e clique em Achar virais.\n3. Clique num resultado para ir até o trecho na timeline.\n\nA nota vai de 0 a 100: quanto maior, mais chance de prender quem assiste.",
+  Silencios: "1. Abra uma sequência que tenha só o vídeo que você quer cortar.\n2. Escolha o ritmo e clique em Ver quanto vai ser cortado.\n3. Se gostou, clique em Cortar silêncios. Sai uma sequência nova; a original não muda.",
+  Buscar: "1. Escreva o assunto ou palavras que foram faladas.\n2. Clique em Buscar na fala.\n3. Se quiser, monte uma sequência só com os trechos achados.",
+  Extras: "Zoom nos cortes: aproxima a imagem a cada corte, para dar ritmo. Escolha a trilha e clique em Aplicar zoom. Muda a sequência aberta; Tirar o zoom desfaz.\n\nCapítulos: divide o podcast por assunto e escreve a lista para a descrição do YouTube.",
+  Audio: "1. Na timeline, marque o trecho: cursor no começo e tecla I, cursor no fim e tecla O.\n2. Clique em Gerar prévia, ouça e compare Original e Limpo enquanto mexe nos controles.\n3. Gostou? Clique em Colocar na timeline. O áudio original é desligado, não apagado.",
+  Ecad: "1. Abra a sequência pronta, com as músicas nas trilhas de áudio.\n2. Escolha a pasta e procure os áudios sem código.\n3. Em Lista, gere o texto do ECAD; em Planilha, a planilha do Excel.",
+  Avancado: "Procurar atualização: baixa a versão mais nova.\n\nReiniciar o programa e recarregar: use quando algo travar ou parar de responder.\n\nDiagnóstico: mostra o que o programa enxerga na sequência. Serve para pedir ajuda.",
+};
+
 (function () {
-  const abas = ["Inicio", "Podcast", "Legendas", "Criativos", "Vertical", "Virais", "Silencios", "Buscar", "Extras", "Ecad", "Avancado"];
-  const comTrecho = new Set([]);
+  const pills = Array.from(document.querySelectorAll("#abas .pill"));
+  const nomeDa = (p) => p.id.slice(3);
   function abrir(nome) {
-    abas.forEach((a) => {
-      const conteudo = $(a);
-      const botao = $("aba" + a);
-      if (conteudo) conteudo.className = "aba" + (a === nome ? " visivel" : "");
-      if (botao) botao.className = a === nome ? "pill ativa" : "pill";
-    });
-    const bloco = $("blocoTrecho");
-    if (bloco) bloco.style.display = comTrecho.has(nome) ? "block" : "none";
-    if (POPUP_INFO) { try { $("popup").style.display = "none"; } catch (e) { /* segue */ } POPUP_INFO = false; }
-    try { window.scrollTo(0, 0); document.documentElement.scrollTop = 0; document.body.scrollTop = 0; } catch (e) { /* segue */ } // aba nova começa no topo
+    for (const p of pills) {
+      const a = nomeDa(p), sou = a === nome;
+      p.className = sou ? "pill ativa" : "pill";
+      $(a).className = sou ? "aba visivel" : "aba";
+      if ($("pe" + a)) $("pe" + a).className = sou ? "pe visivel" : "pe";
+    }
+    if (nome === "Inicio" && aberta !== "Inicio") pintarMais();
+    aberta = nome;
+    $("topo").className = $("conteudo").className = nome === "Inicio" ? "casa" : "";
+    $("logoTopo").src = SERVICO + "/painel/img/" + (nome === "Inicio" ? "logo_topo" : "tit_" + nome) + ".png";
+    $("logoTopo").alt = $("aba" + nome).getAttribute("data-nome");
+    if (POPUP_INFO) { $("popup").style.display = "none"; POPUP_INFO = false; }
+    if (!CARREGANDO.ativo) $("carregando").style.display = "none"; // o "Terminou" era da aba anterior
+    rolarPara(0);
+    encaixar();
   }
-  abas.forEach((a) => { const b = $("aba" + a); if (b) b.addEventListener("click", () => abrir(a)); });
   window.abrirAba = abrir;
+  // "Mais usados": conta o clique no botão principal de cada aba; o que é recente pesa mais. Fica só neste computador
+  const lerUso = () => { try { return JSON.parse(lerGuardado("ppUso")) || {}; } catch (e) { return {}; } };
+  function pintarMais() {
+    const uso = lerUso(), nomes = Object.keys(uso).filter((t) => t !== "n" && $("aba" + t)).sort((a, b) => uso[b] - uso[a]).slice(0, 3);
+    $("maisUsados").style.display = uso.n >= 3 ? "block" : "none"; // com um ou dois usos ainda não é costume
+    $("maisLista").innerHTML = "";
+    for (const t of nomes) {
+      const b = document.createElement("div"), im = document.createElement("img"), n = document.createElement("div");
+      b.className = "usado"; b.setAttribute("data-uso", t); im.src = SERVICO + "/painel/img/ic_" + t + ".png"; n.textContent = $("aba" + t).getAttribute("data-nome");
+      b.appendChild(im); b.appendChild(n); b.addEventListener("click", () => $("aba" + t).click());
+      $("maisLista").appendChild(b);
+    }
+  }
+  document.querySelectorAll(".pe .bt, #btnPodcastTudo").forEach((b) => {
+    if (b.id !== "laBtnInstalar") b.addEventListener("click", () => {
+      const uso = lerUso();
+      for (const t in uso) if (t !== "n") uso[t] *= 0.95;
+      uso[aberta] = (uso[aberta] || 0) + 1; uso.n = (uso.n || 0) + 1;
+      guardar("ppUso", JSON.stringify(uso));
+    });
+  });
+  setTimeout(pintarMais, 0);
+  let aberta = "Inicio";
+  function ajudar() {
+    const visivel = $("popup").style.display === "block";
+    if (visivel && !POPUP_INFO) return mostrar("Responda antes a pergunta que está aberta."); // a montagem está esperando essa resposta
+    if (visivel) { $("popup").style.display = "none"; POPUP_INFO = false; return; }
+    popup(aberta === "Inicio" ? "Comece por aqui" : "Como usar", AJUDA[aberta], [{ rotulo: "Entendi", cor: "azul" }], true);
+  }
+  $("btnAjuda").addEventListener("click", ajudar);
+  setTimeout(() => { if (!lerGuardado("ppAjudaVista")) { guardar("ppAjudaVista", "1"); ajudar(); } }, 0);
+
+  // o rodapé muda de altura (botões, andamento, mensagem): o miolo termina sempre onde ele começa
+  let altura = 0;
+  function encaixar() {
+    const h = $("rodape").offsetHeight || 120;
+    if (h !== altura) { altura = h; $("conteudo").style.bottom = h + "px"; }
+  }
+  setInterval(encaixar, 250);
+
+  // partes dentro de uma aba (Criar/Editar, Zoom/Capítulos, Lista/Planilha)
+  function abrirParte(grupo, parte) {
+    document.querySelectorAll(".parte").forEach((e) => { if (e.getAttribute("data-grupo") === grupo) e.className = e.getAttribute("data-parte") === parte ? "parte on" : "parte"; });
+    document.querySelectorAll(".seg").forEach((g) => {
+      if (g.getAttribute("data-grupo") === grupo) g.querySelectorAll(".chip").forEach((c) => c.classList.toggle("on", c.getAttribute("data-parte") === parte));
+    });
+    encaixar();
+  }
+  document.querySelectorAll(".seg").forEach((g) => {
+    const grupo = g.getAttribute("data-grupo"), chips = Array.from(g.querySelectorAll(".chip"));
+    chips.forEach((c) => c.addEventListener("click", () => { rolarPara(0); abrirParte(grupo, c.getAttribute("data-parte")); }));
+    abrirParte(grupo, chips[0].getAttribute("data-parte"));
+  });
+  for (const id of ["legTrecho", "vertTrecho"]) document.querySelectorAll("#" + id + " .chip").forEach((c) => c.addEventListener("click", () => marcarChip(id, c.getAttribute("data-v"))));
+
+  // opções em botões: por trás continua a lista (select) que o resto do painel lê e guarda
+  const escolhas = Array.from(document.querySelectorAll("[data-para]"));
+  const GUARDA = { pRitmo: "ppRitmo", vFormato: "pp_vFormato", vSeguir: "pp_vSeguir" };
+  function escolher(id, valor) {
+    $(id).value = valor;
+    if (GUARDA[id]) guardar(GUARDA[id], valor);
+    pintarEscolhas();
+  }
+  function pintarEscolhas() {
+    escolhas.forEach((g) => { const v = $(g.getAttribute("data-para")).value; g.querySelectorAll(".chip").forEach((c) => c.classList.toggle("on", c.getAttribute("data-v") === v)); });
+  }
+  escolhas.forEach((g) => g.querySelectorAll(".chip").forEach((c) => c.addEventListener("click", () => escolher(g.getAttribute("data-para"), c.getAttribute("data-v")))));
+  setTimeout(pintarEscolhas, 0); // depois que o resto do painel devolver as escolhas guardadas
+
+  // ordem das abas: arrastar na lateral ou na tela inicial muda as duas (Início fica em cima e Ajustes no fim)
+  const cards = Array.from(document.querySelectorAll("#Inicio .card"));
+  const nomeDe = (e) => e.getAttribute("data-aba") || nomeDa(e);
+  const LISTAS = [pills, cards].map((l) => ({ moveis: l.filter((e) => !["Inicio", "Avancado"].includes(nomeDe(e))), fim: l.find((e) => nomeDe(e) === "Avancado") }));
+  function ordenar(nomes) {
+    const pos = (e) => { const k = nomes.indexOf(nomeDe(e)); return k < 0 ? 99 : k; }; // aba nova de uma atualização vai para o fim
+    for (const { moveis, fim } of LISTAS)
+      moveis.map((e, i) => [pos(e), i, e]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).forEach(([, , e]) => fim.parentNode.insertBefore(e, fim));
+  }
+  let arrastou = false;
+  const aoClicar = (e, acao) => e.addEventListener("click", () => { if (arrastou) { arrastou = false; return; } acao(); });
+  pills.forEach((p) => aoClicar(p, () => abrir(nomeDa(p))));
+  // o cartão aciona a própria aba, porque algumas (Criativos, Legendas, Ajustes) carregam o conteúdo nesse clique
+  cards.forEach((c) => aoClicar(c, () => $("aba" + nomeDe(c)).click()));
+  for (const { moveis } of LISTAS) for (const p of moveis) {
+    p.querySelectorAll("img").forEach((im) => { im.draggable = false; });
+    p.addEventListener("mousedown", (ev) => {
+      ev.preventDefault();
+      arrastou = false;
+      const longe = (e) => { const q = e.getBoundingClientRect(); return Math.hypot(q.left + q.width / 2 - x, q.top + q.height / 2 - y); };
+      const x0 = ev.clientX, y0 = ev.clientY;
+      let x = x0, y = y0;
+      const mover = (e) => {
+        x = e.clientX; y = e.clientY;
+        if (!arrastou && Math.hypot(x - x0, y - y0) < 6) return; // tremida da mão não é arrastar
+        arrastou = true;
+        p.classList.add("puxando");
+        const alvo = moveis.reduce((a, b) => (longe(b) < longe(a) ? b : a)); // lugar mais perto do mouse
+        if (alvo === p) return;
+        const irmaos = Array.from(p.parentNode.children);
+        p.parentNode.insertBefore(p, irmaos.indexOf(p) < irmaos.indexOf(alvo) ? alvo.nextElementSibling : alvo);
+      };
+      const soltar = () => {
+        document.removeEventListener("mousemove", mover); document.removeEventListener("mouseup", soltar);
+        p.classList.remove("puxando");
+        if (!arrastou) return;
+        const nomes = Array.from(p.parentNode.children).filter((e) => moveis.includes(e)).map(nomeDe);
+        guardar("ppOrdemAbas", JSON.stringify(nomes));
+        ordenar(nomes);
+        setTimeout(() => { arrastou = false; }, 50); // o clique que vem logo após soltar não abre a aba
+      };
+      document.addEventListener("mousemove", mover); document.addEventListener("mouseup", soltar);
+    });
+  }
+  setTimeout(() => { try { ordenar(JSON.parse(lerGuardado("ppOrdemAbas")) || []); } catch (e) { /* guardado estragado: fica a ordem original */ } }, 0);
+  $("btnOrdemPadrao").addEventListener("click", () => { guardar("ppOrdemAbas", "[]"); ordenar([]); mostrar("Abas de volta à ordem original."); });
   abrir("Inicio");
 })();
 
 
-// --- Templates .mogrt: lista automática e escolha de arquivo ------------------
+// --- Templates .mogrt: escolha de arquivo ------------------
 (function () {
   const sel = () => $("estEstilo");
   function adicionar(valor, rotulo) {
@@ -3040,19 +2784,6 @@ $("menuAvTec").addEventListener("click", () => {
     s.appendChild(op);
     return op;
   }
-  async function carregarLista() {
-    try {
-      const r = await chamar("/listar_mogrts", {});
-      (r.templates || []).forEach((t) => {
-        if (/Captions and Subtitles/i.test(t.caminho)) return; // esses já estão na lista fixa
-        adicionar(t.caminho, "Meu: " + t.nome);
-      });
-    } catch (e) { /* servidor desligado: segue só com a lista fixa */ }
-  }
-  carregarLista();
-  const ab = $("abaLegendas");
-  if (ab) ab.addEventListener("click", carregarLista);
-
   const botao = $("btnEscolherMogrt");
   if (botao) botao.addEventListener("click", async () => {
     try {
@@ -3063,7 +2794,7 @@ $("menuAvTec").addEventListener("click", () => {
       const nome = String(caminho).split(/[\\/]/).pop().replace(/\.mogrt$/i, "");
       const op = adicionar(caminho, "Meu: " + nome);
       if (op) sel().value = caminho;
-      mostrar("Template escolhido: " + nome + ". Agora clique em 'Criar legendas estilizadas'.");
+      mostrar("Template escolhido: " + nome + ". Agora clique em 'Criar legendas'.");
     } catch (e) {
       mostrar("Não consegui abrir o seletor de arquivos (" + (e && e.message ? e.message : e) +
         "). Feche e abra o plugin no UXP Developer Tools (Unload e Load) e tente de novo.", true);
@@ -3089,7 +2820,20 @@ $("btnBuscar").addEventListener("click", () => semPressa(async () => {
     const wav = await wavDoPodcast(ppro, origem);
     etapa = "procurar no que foi falado";
     mostrar("Procurando \"" + consulta + "\" na transcrição...");
-    const r = await chamar("/buscar", { path: wav, consulta, contexto: $("buscaContexto").value });
+    const pedir = (path) => chamar("/buscar", { path, consulta, contexto: $("buscaContexto").value });
+    let r;
+    try { r = await pedir(wav); } catch (e) {
+      if (!/Falta a transcri/.test(e && e.message ? e.message : "")) throw e;
+      etapa = "transcrever o podcast";
+      try {
+        AUTO = null;
+        await garantirAudio(ppro, origem);
+        const novo = await wavDoPodcast(ppro, origem);
+        await transcreverAuto(ppro, projeto, origem, novo, PODCAST.pessoas.map((p) => ({ nome: p.nome, canal: p.canal, camera: p.camera, semImagem: !!p.semImagem })));
+        etapa = "procurar no que foi falado";
+        r = await pedir(novo);
+      } finally { AUTO = null; }
+    }
     if (!r.passagens.length) {
       ultimaBusca = null;
       return mostrar("Não achei nada sobre \"" + consulta + "\" nas " + r.frases + " frases do podcast.\n" +
@@ -3100,20 +2844,20 @@ $("btnBuscar").addEventListener("click", () => semPressa(async () => {
       (i + 1) + ") " + fmt(p.ini) + " a " + fmt(p.fim) + " - " + p.texto);
     mostrar("Achei " + r.passagens.length + " trecho(s), total de " + fmt(r.duracao) + " (" + r.duracao + " s).\n" +
       linhas.join("\n") + (r.passagens.length > 12 ? "\n... e mais " + (r.passagens.length - 12) : "") +
-      "\n\nSe estiver bom, clique em 'Montar sequência com esses trechos'.");
+      "\n\nSe estiver bom, clique em 'Montar sequência com os trechos achados'.");
   } catch (e) {
     mostrar("Erro ao " + etapa + ":\n" + (e && e.message ? e.message : e), true);
   }
 }));
 
 $("btnBuscarMontar").addEventListener("click", () => semPressa(async () => {
-  if (!ultimaBusca) return mostrar("Faça primeiro a busca (botão 'Buscar trechos').", true);
+  if (!ultimaBusca) return mostrar("Faça primeiro a busca (botão 'Buscar na fala').", true);
   const faixas = ultimaBusca.passagens.map((p) => [p.ini, p.fim]);
   mostrar("Montando a sequência só com os trechos sobre \"" + ultimaBusca.consulta + "\"...\n(pode levar alguns minutos; não mexa no Premiere)");
   await montarPodcast(Infinity, { faixas, prefixo: "BUSCA " });
 }));
 
-const globalMostrar = (t, e) => { try { status.textContent = t; status.className = e ? "erro" : ""; } catch (x) { /* sem status */ } };
+const globalMostrar = (t, e) => escreverStatus(t, e);
 // --- Sobre: versões e atualização sem fechar o Premiere ---------------------------
 const VERSAO_PAINEL = (typeof __PACOTE_VERSAO !== "undefined") ? __PACOTE_VERSAO : "dev";
 async function atualizarSobre() {
@@ -3126,7 +2870,7 @@ async function atualizarSobre() {
     servidor = versaoServ;
   } catch (e) { /* servidor desligado */ }
   const linhas = ["PODCAST PRO V2", "Painel: versão " + VERSAO_PAINEL, "Programa local: versão " + servidor];
-  if (versaoServ && versaoServ !== VERSAO_PAINEL) linhas.push("Atenção: as versões são diferentes. Rode o instalador mais novo e clique em \"Aplicar atualização\".");
+  if (versaoServ && versaoServ !== VERSAO_PAINEL) linhas.push("Atenção: o painel e o programa estão em versões diferentes. Clique em \"Reiniciar o programa e recarregar\"; se continuar, em \"Procurar atualização\".");
   const caixa = $("sobreTexto");
   caixa.innerHTML = "";
   for (const l of linhas) { const d = document.createElement("div"); d.textContent = l; caixa.appendChild(d); }
@@ -3141,7 +2885,7 @@ async function esperarServidor() {
 }
 async function ytMostrarEstado() {
   try {
-    const r = await (await fetch(SERVICO + "/youtube/estado", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
+    const r = await (await falar(SERVICO + "/youtube/estado", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
     if (r.ref) {
       const d = new Date(r.ref.quando * 1000);
       $("ytEstado").textContent = "Referência ativa: " + r.ref.n + " Shorts analisados em " + d.toLocaleDateString("pt-BR") +
@@ -3155,25 +2899,30 @@ $("btnYt").addEventListener("click", async () => {
     const r = await chamar("/youtube/atualizar", { chave: $("ytChave").value.trim() });
     $("ytChave").value = "";
     await ytMostrarEstado();
-    globalMostrar("Pronto! Analisei " + r.ref.n + " Shorts. Os próximos 'Procurar virais' já usam isso.");
+    globalMostrar("Pronto! Analisei " + r.ref.n + " Shorts. A próxima busca de virais já usa isso.");
   } catch (e) { globalMostrar(String(e.message || e), true); }
 });
 ytMostrarEstado();
+$("menuYt").addEventListener("click", () => {
+  const abrir = $("corpoYt").style.display === "none";
+  $("corpoYt").style.display = abrir ? "block" : "none";
+  $("setaYt").textContent = abrir ? "▾" : "▸";
+});
 $("btnBuscarAtual").addEventListener("click", async () => {
   const mostrar = (t, e) => { window.mostrarGlobal ? 0 : 0; $("msgAtual").textContent = t; $("msgAtual").style.color = e ? "#ff8a80" : "#9a9a9a"; globalMostrar(t, e); };
   mostrar("Procurando atualização online...");
   try {
-    const v = await (await fetch(SERVICO + "/atualizacao/verificar")).json();
+    const v = await (await falar(SERVICO + "/atualizacao/verificar")).json();
     if (!v.ok) return mostrar(v.erro, true);
     if (!v.disponivel) return mostrar("Você já está na versão mais nova (" + v.atual + ").");
     mostrar("Baixando a versão " + v.nova + "...");
-    const a = await (await fetch(SERVICO + "/atualizacao/aplicar", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
+    const a = await (await falar(SERVICO + "/atualizacao/aplicar", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
     if (!a.ok) return mostrar(a.erro || "Falha ao atualizar.", true);
     mostrar("Versão " + a.nova + " instalada. Reiniciando...");
     await dormir(1500);
     if (!(await esperarServidor())) return mostrar("O programa local não voltou. Use o atalho 'PODCAST PRO - Reiniciar servidor'.", true);
     location.reload();
-  } catch (e) { mostrar("Não consegui atualizar: " + e, true); }
+  } catch (e) { mostrar("Não consegui atualizar: " + (e && e.message ? e.message : e), true); }
 });
 $("abaAvancado").addEventListener("click", atualizarSobre);
 $("btnAtualizar").addEventListener("click", async () => {
@@ -3197,112 +2946,47 @@ $("btnAtualizar").addEventListener("click", async () => {
 (function () {
   const sel = $("estEstilo"), gal = $("galeria");
   if (!sel || !gal) return;
-  const COM_IMAGEM = new Set(["Bold", "Classic", "Film", "Modern", "Simple", "Criativo 1", "Criativo 2", "Criativo 3", "Criativo 4"]);
-  const PADRAO = ["aleatorio", "Criativo 1", "Criativo 2", "Criativo 3", "Criativo 4"];
-  let favoritos = new Set(PADRAO);
-  try { const s = localStorage.getItem("ppFavEstilos"); if (s) favoritos = new Set(JSON.parse(s)); } catch (e) { /* sem armazenamento */ }
-  const salvar = () => { try { localStorage.setItem("ppFavEstilos", JSON.stringify(Array.from(favoritos))); } catch (e) { /* ignora */ } };
-  let aberto = false;
-  let assinatura = "";
+  let assinatura = "", todos = false;
   function cartao(o) {
     const card = document.createElement("div");
     card.className = "modelo" + (o.value === sel.value ? " sel" : "");
-    if (COM_IMAGEM.has(o.value) || (window.ppEstilosImg && window.ppEstilosImg.has(o.value))) {
+    const semImagem = () => { const d = document.createElement("div"); d.className = "sem"; d.textContent = "modelo"; return d; };
+    if (!/\.mogrt$/i.test(o.value)) { // só o template escolhido à mão não tem imagem
       const im = document.createElement("img");
       im.src = SERVICO + "/painel/img/" + o.value.replace(/ /g, "_") + ".png" + (window.ppVerImg ? "?v=" + window.ppVerImg : "");
-      im.onerror = () => { const d = document.createElement("div"); d.className = "sem"; d.textContent = o.value; if (im.parentNode) im.parentNode.replaceChild(d, im); };
+      im.onerror = () => { if (im.parentNode) im.parentNode.replaceChild(semImagem(), im); };
       card.appendChild(im);
-    } else {
-      const d = document.createElement("div"); d.className = "sem"; d.textContent = o.value === "aleatorio" ? "🎲 mistura" : "modelo"; card.appendChild(d);
-    }
+    } else card.appendChild(semImagem());
     const nome = document.createElement("div"); nome.className = "nome"; nome.textContent = o.textContent;
-    const est = document.createElement("span"); est.className = "estrela" + (favoritos.has(o.value) ? " on" : "");
-    est.textContent = favoritos.has(o.value) ? "★" : "☆"; est.title = favoritos.has(o.value) ? "Tirar dos favoritos" : "Adicionar aos favoritos";
-    est.addEventListener("click", (ev) => {
-      ev.stopPropagation();
-      if (favoritos.has(o.value)) favoritos.delete(o.value); else favoritos.add(o.value);
-      salvar(); assinatura = ""; desenhar();
-    });
-    nome.appendChild(est);
     card.appendChild(nome);
-    card.addEventListener("click", () => { sel.value = o.value; assinatura = ""; desenhar(); try { if (window.ppEscolheuEstilo) window.ppEscolheuEstilo(o.value); } catch (e) { /* segue */ } });
+    card.addEventListener("click", () => { sel.value = o.value; desenhar(); try { if (window.ppEscolheuEstilo) window.ppEscolheuEstilo(o.value); } catch (e) { /* segue */ } });
     return card;
   }
   function desenhar() {
     const ops = Array.from(sel.options);
-    const ass = ops.map((o) => o.value + "|" + o.textContent).join(";") + "#" + sel.value + "#" + Array.from(favoritos).join(",") + "#" + aberto + "#" + (window.ppVerImg || 0);
+    const ass = ops.map((o) => o.value + "|" + o.textContent).join(";") + "#" + sel.value + "#" + (window.ppVerImg || 0) + todos;
     if (ass === assinatura) return;
     assinatura = ass;
     gal.innerHTML = "";
-    const fav = ops.filter((o) => favoritos.has(o.value));
-    const meusE = window.ppEstilosImg || new Set();
-    const demais = ops.filter((o) => !fav.includes(o)).sort((a, b) => (meusE.has(b.value) ? 1 : 0) - (meusE.has(a.value) ? 1 : 0)); // meus estilos salvos primeiro
-    const caixaFav = document.createElement("div"); caixaFav.className = "favoritos";
-    fav.forEach((o) => caixaFav.appendChild(cartao(o)));
-    gal.appendChild(caixaFav);
-    const atual = ops.find((o) => o.value === sel.value);
-    if (atual && !favoritos.has(atual.value)) {
-      const aviso = document.createElement("div"); aviso.className = "dica"; aviso.style.marginTop = "6px";
-      aviso.textContent = "Estilo escolhido: " + atual.textContent + " (está nos modelos ocultos)";
-      gal.appendChild(aviso);
+    const caixa = document.createElement("div"); caixa.className = "favoritos";
+    const POUCOS = 6, atual = ops.find((o) => o.value === sel.value);
+    let lista = todos ? ops : ops.slice(0, POUCOS);
+    if (atual && !lista.includes(atual)) lista = lista.slice(0, POUCOS - 1).concat([atual]); // o escolhido aparece sempre
+    lista.forEach((o) => caixa.appendChild(cartao(o)));
+    gal.appendChild(caixa);
+    if (ops.length > POUCOS) {
+      const b = document.createElement("div"); b.className = "mini"; b.textContent = todos ? "Mostrar menos" : "Ver todos os modelos (" + ops.length + ")";
+      b.addEventListener("click", () => { todos = !todos; desenhar(); });
+      gal.appendChild(b);
     }
-    if (demais.length) {
-      const bt = document.createElement("div"); bt.className = "mini"; bt.style.width = "100%";
-      bt.textContent = aberto ? "− Ocultar modelos" : "+ Modelos (" + demais.length + ")";
-      bt.addEventListener("click", () => { aberto = !aberto; assinatura = ""; desenhar(); });
-      gal.appendChild(bt);
-      if (aberto) {
-        const caixa = document.createElement("div"); caixa.className = "outros";
-        demais.forEach((o) => caixa.appendChild(cartao(o)));
-        gal.appendChild(caixa);
-      }
-    }
+    // nos modelos de frase a palavra forte já é colorida, e no arquivo do Premiere não dá para mudar a cor
+    const frase = !!atual && atual.hasAttribute("data-frase");
+    $("opDestaque").style.display = frase || /\.mogrt$/i.test(sel.value) ? "none" : "flex";
+    $("dicaForte").style.display = frase ? "block" : "none";
   }
   desenhar();
-  setInterval(desenhar, 1200); // acompanha templates que forem adicionados à lista
+  setInterval(desenhar, 1200); // acompanha os estilos que a pessoa criar
 })();
-
-
-// ---- Teste: importar modelos de legenda guardados em projeto do Premiere e colocar na timeline ----
-const MODELOS_TESTE = [
-  ["Criativo 1", ["stories com", "LEGENDAS", "tutorial//como ativar?"]],
-  ["Criativo 2", ["LEGENDAS", "criativas e", "ANIMADAS"]],
-  ["Criativo 3", ["ONDE NÃO", "colocar"]],
-  ["Criativo 4", ["Por que", "legendar", "vídeos", "para redes sociais?"]],
-];
-$("btnTesteModelo").addEventListener("click", async () => {
-  const msg = (t, e) => { $("msgModelo").textContent = t; $("msgModelo").style.color = e ? "#ff8a80" : "#9a9a9a"; };
-  let etapa = "começar";
-  try {
-    const ppro = require("premierepro");
-    const projeto = await ppro.Project.getActiveProject();
-    const sequencia = await projeto.getActiveSequence();
-    if (!sequencia) return msg("Abra uma sequência primeiro.", true);
-    const editor = await ppro.SequenceEditor.getEditor(sequencia);
-    let t0 = 0;
-    try { t0 = (await sequencia.getPlayerPosition()).seconds; } catch (e) { t0 = 0; }
-    let feitos = 0;
-    for (let i = 0; i < MODELOS_TESTE.length; i++) {
-      const [nome, linhas] = MODELOS_TESTE[i];
-      etapa = nome + ": preparar";
-      const prep = await chamar("/modelo/preparar", { modelo: nome, linhas });
-      etapa = nome + ": importar";
-      await projeto.importSequences(prep.caminho, [ppro.Guid.fromString(prep.guid)]);
-      await dormir(2000);
-      const itens = await (await projeto.getRootItem()).getItems();
-      const iguais = itens.filter((it) => it.name === prep.nome);
-      if (!iguais.length) return msg(nome + ": a sequência importada não apareceu.", true);
-      etapa = nome + ": colocar na timeline";
-      const t = await ppro.TickTime.createWithSeconds(t0 + i * 6);
-      await executar(projeto, "Modelo: colocar", () => editor.createOverwriteItemAction(iguais[iguais.length - 1], t, 2, 2));
-      feitos++;
-      msg("Colocados " + feitos + " de " + MODELOS_TESTE.length + "...");
-    }
-    msg("Pronto: " + feitos + " modelos na timeline (V3), um a cada 6 segundos, a partir do cursor.");
-  } catch (e) {
-    msg("Falhou em '" + etapa + "': " + (e && e.message ? e.message : e), true);
-  }
-});
 
 
 // ---- Editar o texto de uma legenda Criativo (clipe selecionado na timeline) ----
@@ -3580,47 +3264,9 @@ $("btnTesteModelo").addEventListener("click", async () => {
 })();
 
 
-// ---- Botão para voltar ao topo (aparece ao rolar para baixo, em qualquer aba) ----
-(function () {
-  const b = $("btnTopo");
-  if (!b) return;
-  const pos = () => Math.max(window.scrollY || 0, document.documentElement.scrollTop || 0, document.body.scrollTop || 0);
-  const atualizar = () => {
-    const p = pos();
-    const alt = window.innerHeight || document.documentElement.clientHeight || 400;
-    b.style.top = Math.round(p + alt - 56) + "px";   // acompanha a rolagem (sem position: fixed)
-    b.classList.toggle("vis", p > 150);
-  };
-  window.addEventListener("scroll", atualizar, true);
-  window.addEventListener("resize", atualizar);
-  setInterval(atualizar, 400);
-  b.addEventListener("click", () => {
-    try { window.scrollTo(0, 0); } catch (e) { /* ignora */ }
-    document.documentElement.scrollTop = 0; document.body.scrollTop = 0;
-    setTimeout(atualizar, 50);
-  });
-})();
+// a barra de andamento some com um clique depois que a ação termina
+$("carregando").addEventListener("click", () => { if (!CARREGANDO.ativo) $("carregando").style.display = "none"; });
 
-(function () {
-  const c = $("carregando");
-  if (c) c.addEventListener("click", () => { try { status.scrollIntoView(); } catch (e) { try { window.scrollTo(0, 100000); } catch (x) { /* segue */ } } });
-})();
-
-// "Concluir": recolhe a seção; se ela foi aberta no meio de uma montagem, monta de novo já com os ajustes.
-(function () {
-  const b = $("btnConcluirPartic");
-  if (!b) return;
-  b.addEventListener("click", () => {
-    recolherParticipantes();
-    try { window.scrollTo(0, 0); } catch (e) { /* segue */ }
-    const montar = AJUSTE_PEDIDO;
-    AJUSTE_PEDIDO = false;
-    LISTA_CONFIRMADA = true;
-    b.textContent = "✔ Concluir";
-    if (montar) semPressa(fluxoPodcastCompleto);
-    else mostrar("Participantes salvos. Clique em \"Montar podcast completo\" quando quiser.");
-  });
-})();
 
 // versão atual ao lado do nome do painel
 (async function () {
@@ -3845,7 +3491,7 @@ $("btnTesteModelo").addEventListener("click", async () => {
     };
     posicionar(obj[chave]);
     const caixaNum = document.createElement("input");
-    caixaNum.type = "text"; caixaNum.style.width = "52px"; caixaNum.style.height = "26px"; caixaNum.style.marginLeft = "6px"; caixaNum.style.textAlign = "center";
+    caixaNum.type = "text"; caixaNum.style.width = "52px"; caixaNum.style.height = "32px"; caixaNum.style.padding = "2px 4px"; caixaNum.style.marginLeft = "6px"; caixaNum.style.textAlign = "center";
     const fmt = (v) => Number(v).toFixed(casas || 0).replace(".", ",");
     caixaNum.value = fmt(obj[chave]);
     const aplicar = (v) => { obj[chave] = Math.max(min, Math.min(max, Math.round(v * 1000) / 1000)); agendarPrevia(); };
@@ -3884,7 +3530,7 @@ $("btnTesteModelo").addEventListener("click", async () => {
   function campoCor(obj, chave) {
     const w = el("div");
     const topo = el("div"); topo.style.display = "flex"; topo.style.alignItems = "center";
-    const i = document.createElement("input"); i.type = "text"; i.value = obj[chave]; i.style.width = "100px"; i.style.height = "26px";
+    const i = document.createElement("input"); i.type = "text"; i.value = obj[chave]; i.style.width = "100px"; i.style.height = "32px"; i.style.padding = "2px 6px";
     const aplicarCor = (c) => { obj[chave] = c; i.value = c; amostra.style.backgroundColor = c; agendarPrevia(); };
     const amostra = el("div"); amostra.style.width = "26px"; amostra.style.height = "26px"; amostra.style.borderRadius = "13px"; amostra.style.border = "1px solid #77778a"; amostra.style.marginLeft = "8px"; amostra.style.backgroundColor = obj[chave];
     i.addEventListener("change", () => { if (hex2rgb(i.value)) aplicarCor("#" + i.value.replace("#", "").toUpperCase()); else i.value = obj[chave]; });
@@ -4037,11 +3683,11 @@ $("btnTesteModelo").addEventListener("click", async () => {
   let MODO_CRIATIVO = false;
   function desenhar() { // redesenha sem o painel "pular": guarda a rolagem e reserva o espaço da prévia
     if (MODO_CRIATIVO) { desenharC(); return; }
-    const y0 = Math.max(window.scrollY || 0, document.documentElement.scrollTop || 0, document.body.scrollTop || 0);
+    const y0 = rolagem();
     desenharInterno();
     ajustarPalco("edMoldura", "edPrevia", "edOverlay");
     montarMolduras();
-    const volta = () => { try { window.scrollTo(0, y0); } catch (e) { /* segue */ } try { document.documentElement.scrollTop = y0; document.body.scrollTop = y0; } catch (e) { /* segue */ } };
+    const volta = () => rolarPara(y0);
     volta(); setTimeout(volta, 60); setTimeout(volta, 350);
   }
   function desenharInterno() {
@@ -4149,7 +3795,7 @@ $("btnTesteModelo").addEventListener("click", async () => {
     // linhas: clique numa para abrir as opções dela
     const cl = el("div", "ed-card");
     const titL = el("div", "ed-tit", "Linhas do texto"); cl.appendChild(titL);
-    const exp = el("div", "rt", "Clique na linha para marcá-la (as setas da prévia movem as marcadas). A seta ▾ abre as opções. Arraste o ≡ para mudar a profundidade: a de cima fica na frente das outras."); exp.style.fontSize = "14px"; cl.appendChild(exp);
+    const exp = el("div", "rt", "Clique na linha para marcá-la (as setas da prévia movem as marcadas). A seta ▸ abre as opções. Arraste o ≡ para mudar a profundidade: a de cima fica na frente das outras."); exp.style.fontSize = "14px"; cl.appendChild(exp);
     const limpar = (ev) => { if ((E.marc || []).length && (ev.target === cl || ev.target === titL || ev.target === exp || ev.target === caixa)) { E.marc = []; desenhar(); agendarPrevia(); } };
     cl.addEventListener("click", limpar); caixa.addEventListener("click", limpar);
     const itens = [];
@@ -4179,7 +3825,7 @@ $("btnTesteModelo").addEventListener("click", async () => {
       it.appendChild(tx);
       const alca = el("div", "", "≡"); alca.style.width = "24px"; alca.style.height = "24px"; alca.style.lineHeight = "24px"; alca.style.textAlign = "center"; alca.style.fontSize = "20px"; alca.style.color = "#8a8a9c"; alca.style.cursor = "grab"; alca.style.flexShrink = "0";
       alca.addEventListener("mousedown", (ev) => { ev.stopPropagation(); ev.preventDefault(); iniciarArraste(i); });
-      const abre = el("div", "", i === E.sel ? "▸" : "▾"); abre.style.width = "30px"; abre.style.height = "28px"; abre.style.lineHeight = "28px"; abre.style.textAlign = "center"; abre.style.marginLeft = "4px"; abre.style.color = i === E.sel ? "#b9acff" : "#8a8a9c"; abre.style.fontSize = "22px";
+      const abre = el("div", "", i === E.sel ? "▾" : "▸"); abre.style.width = "30px"; abre.style.height = "28px"; abre.style.lineHeight = "28px"; abre.style.textAlign = "center"; abre.style.marginLeft = "4px"; abre.style.color = i === E.sel ? "#b9acff" : "#8a8a9c"; abre.style.fontSize = "22px";
       abre.addEventListener("click", (ev) => { ev.stopPropagation(); E.sel = (E.sel === i) ? -1 : i; desenhar(); agendarPrevia(); });
       it.appendChild(abre);
       itens.push(it);
@@ -4203,7 +3849,7 @@ $("btnTesteModelo").addEventListener("click", async () => {
     const an = el("div", "ed-card");
     const cab = el("div", "ed-tit"); cab.style.display = "flex"; cab.style.alignItems = "center"; cab.style.cursor = "pointer"; cab.style.margin = "0";
     const tt = el("div", "", "Animação"); tt.style.flex = "1";
-    const sa = el("div", "", E.animAberta ? "▸" : "▾"); sa.style.fontSize = "22px"; sa.style.color = E.animAberta ? "#b9acff" : "#8a8a9c"; sa.style.paddingRight = "6px";
+    const sa = el("div", "", E.animAberta ? "▾" : "▸"); sa.style.fontSize = "22px"; sa.style.color = E.animAberta ? "#b9acff" : "#8a8a9c"; sa.style.paddingRight = "6px";
     cab.appendChild(tt); cab.appendChild(sa);
     cab.addEventListener("click", () => { E.animAberta = !E.animAberta; desenhar(); agendarPrevia(); });
     an.appendChild(cab);
@@ -4258,7 +3904,6 @@ $("btnTesteModelo").addEventListener("click", async () => {
       await recarregarEstilos();
       window.ppVerImg = Date.now();
       if (sel) sel.value = r.nome;
-      try { const f = JSON.parse(localStorage.getItem("ppFavEstilos") || "null"); if (f && !f.includes(r.nome)) { f.push(r.nome); localStorage.setItem("ppFavEstilos", JSON.stringify(f)); } } catch (e) { /* sem armazenamento */ }
       E.editando = r.nome; E.nome = r.nome;
       desenhar(); agendarPrevia();
       mensagem("Estilo \"" + r.nome + "\" salvo e escolhido. Ele já aparece na galeria.");
@@ -4269,7 +3914,7 @@ $("btnTesteModelo").addEventListener("click", async () => {
       const nome = E.editando;
       await chamar("/estilo/excluir", { nome });
       await recarregarEstilos();
-      if (sel && sel.value === nome) sel.value = "aleatorio";
+      if (sel && sel.value === nome) sel.value = "Editorial dourado";
       E = { nome: "", base: "", editando: null, modo: "novo", linhas: [linhaPadrao(0), linhaPadrao(1)], anim: { entrada: "pop", duracao: 0.28, atraso: 0.07, saida: "fade" } };
       desenhar(); agendarPrevia();
       mensagem("Estilo \"" + nome + "\" excluído.");
@@ -4278,7 +3923,7 @@ $("btnTesteModelo").addEventListener("click", async () => {
 
   // mantém a lista de estilos do programa local e as opções da galeria sincronizadas
   async function recarregarEstilos() {
-    const r = await (await fetch(SERVICO + "/estilos")).json();
+    const r = await (await falar(SERVICO + "/estilos")).json();
     estilos = r.estilos || [];
     const meus = new Set(estilos.filter((e) => e.usuario).map((e) => e.nome));
     if (sel) {
@@ -4307,12 +3952,12 @@ $("btnTesteModelo").addEventListener("click", async () => {
     if (!aberto) return;
     try {
       if (!estilos.length) await recarregarEstilos();
-      if (!fontes.length) { try { fontes = (await (await fetch(SERVICO + "/estilos/fontes")).json()).fontes || []; } catch (e) { fontes = []; } }
+      if (!fontes.length) { try { fontes = (await (await falar(SERVICO + "/estilos/fontes")).json()).fontes || []; } catch (e) { fontes = []; } }
       if (!E) E = { nome: "", base: "", editando: null, modo: "novo", linhas: [linhaPadrao(0), linhaPadrao(1)], anim: { entrada: "pop", duracao: 0.28, atraso: 0.07, saida: "fade" } };
       // se um estilo está escolhido na galeria, já abre com as opções dele para editar
       let carregou = false;
       if (sel && sel.value && sel.value !== E.base && sel.value !== E.editando) carregou = carregarBase(sel.value);
-      if (!carregou) { desenhar(); agendarPrevia(); } // "Aleatório" ou outro item que não é um estilo: abre o editor normal
+      if (!carregou) { desenhar(); agendarPrevia(); } // o Editorial se monta sozinho conforme a frase: não abre no editor
     } catch (e) { caixa.textContent = "Não consegui abrir o criador: " + (e && e.message ? e.message : e); }
   });
 
@@ -4321,7 +3966,7 @@ $("btnTesteModelo").addEventListener("click", async () => {
   const ENTR_IMG = [["fade", "Surgir suave"], ["zoom", "Zoom (de perto para o normal)"], ["subir", "Entra de baixo"], ["descer", "Entra de cima"],
                     ["esquerda", "Entra da esquerda"], ["direita", "Entra da direita"], ["revelar", "Revelar (varredura)"], ["nenhuma", "Sem animação"]];
   const novoTexto = (titulo, tam, y, cor, larg) => ({ titulo, texto: "", larg, linha: Object.assign(linhaPadrao(0), { tam, y, cor }) });
-  let C = null, timerC = null, ULTIMA_C = "", PALCO_C = 0;
+  let C = null, timerC = null, ULTIMA_C = "", PALCO_C = 0, MINI_DE = ""; // MINI_DE: imagem de que a miniatura já foi feita
   const padraoC = () => ({
     imagem: "", nomeImg: "",
     fundo: { escurecer: 40, desfoque: 0, zoomLento: true, entrada: "fade", duracao: 0.6, saida: true },
@@ -4329,10 +3974,10 @@ $("btnTesteModelo").addEventListener("click", async () => {
     anim: { entrada: "subir", duracao: 0.35, atraso: 0.12, saida: "fade", inicio: 0.5 },
     area: { x: 50, y: 50, larg: 80, alt: 50 }, pag: { ativo: false, linhas: 3 }, tempos: [],
     formato: "h", guias: false, abertoT: -1, animAberta: false, io: null,
-    sec: { trecho: true, imagem: true, previa: true, textos: true, anim: false },
+    sec: { trecho: true, imagem: false, previa: true, textos: true, anim: false }, v: 2,
   });
   const salvarC = () => { try { localStorage.setItem("ppCriativo", JSON.stringify(Object.assign({}, C, { io: null }))); } catch (e) { /* sem armazenamento */ } };
-  const carregarC = () => { try { const j = JSON.parse(localStorage.getItem("ppCriativo") || "null"); if (j && j.fundo && j.textos && j.textos.length) return Object.assign(padraoC(), j, { io: null, sec: Object.assign(padraoC().sec, j.sec || {}) }); } catch (e) { /* ignora */ } return padraoC(); };
+  const carregarC = () => { try { const j = JSON.parse(localStorage.getItem("ppCriativo") || "null"); if (j && j.fundo && j.textos && j.textos.length) return Object.assign(padraoC(), j, { io: null, v: 2, sec: Object.assign(padraoC().sec, j.v === 2 ? j.sec : {}) }); } catch (e) { /* ignora */ } return padraoC(); };
 
   function linhaParaDefC(l) {
     const o = { f: l.f, tam: l.tam / 100, y: l.y / 100, x: l.x / 100, cor: hex2rgb(l.cor) || [255, 255, 255], caixa: l.caixa, rot: 0 };
@@ -4353,16 +3998,25 @@ $("btnTesteModelo").addEventListener("click", async () => {
       tempos: C.tempos || [],
     };
   }
-  const msgC = (t, erro) => { const m = $("crMsg"); if (m) { m.textContent = t; m.style.color = erro ? "#ff8a80" : "#9a9a9a"; } };
+  const msgC = (t, erro) => mostrar(t, erro);
   const fmtT = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0") + "." + String(Math.round((s % 1) * 10) % 10);
 
+  function mostrarMini() {
+    const m = $("crMini");
+    if (!m) return;
+    const pronta = !!C.imagem && MINI_DE === C.imagem;
+    m.style.display = pronta ? "block" : "none";
+    if (pronta) m.src = SERVICO + "/painel/img/prev_fundo.png?t=" + Date.now();
+  }
   function agendarPreviaC() {
     salvarC();
     if (timerC) clearTimeout(timerC);
     timerC = setTimeout(async () => {
       timerC = null;
       try {
+        const imagem = C.imagem;
         await chamar("/criativo/previa", { def: defC(), formato: C.formato });
+        if (MINI_DE !== imagem) { MINI_DE = imagem; mostrarMini(); }
         ULTIMA_C = SERVICO + "/painel/img/prev_criativo.png?t=" + Date.now();
         const im = $("crPrevia"); if (im) { im.src = ULTIMA_C; ajustarPalco("crMoldura", "crPrevia", null); setTimeout(() => ajustarPalco("crMoldura", "crPrevia", null), 120); }
       } catch (e) { msgC("Prévia: " + (e && e.message ? e.message : e), true); }
@@ -4370,11 +4024,11 @@ $("btnTesteModelo").addEventListener("click", async () => {
   }
 
   function desenharC() {
-    const y0 = Math.max(window.scrollY || 0, document.documentElement.scrollTop || 0, document.body.scrollTop || 0);
+    const y0 = rolagem();
     desenharCInterno();
     ajustarPalco("crMoldura", "crPrevia", null);
     if ($("crMoldura")) PALCO_C = PALCO_W;
-    const volta = () => { try { window.scrollTo(0, y0); } catch (e) { /* segue */ } try { document.documentElement.scrollTop = y0; document.body.scrollTop = y0; } catch (e) { /* segue */ } };
+    const volta = () => rolarPara(y0);
     volta(); setTimeout(volta, 60); setTimeout(volta, 350);
   }
 
@@ -4385,7 +4039,7 @@ $("btnTesteModelo").addEventListener("click", async () => {
     const cab = el("div"); cab.style.display = "flex"; cab.style.alignItems = "center"; cab.style.cursor = "pointer";
     cab.style.padding = "9px 10px"; cab.style.borderRadius = "8px"; cab.style.backgroundColor = "#2d2d46"; cab.style.marginBottom = aberta ? "6px" : "0";
     const tt = el("div", "", titulo); tt.style.flex = "1"; tt.style.fontSize = "16px"; tt.style.fontWeight = "700"; tt.style.color = "#ffffff";
-    const sa = el("div", "", aberta ? "▸" : "▾"); sa.style.fontSize = "22px"; sa.style.color = aberta ? "#b9acff" : "#8a8a9c";
+    const sa = el("div", "", aberta ? "▾" : "▸"); sa.style.fontSize = "22px"; sa.style.color = aberta ? "#b9acff" : "#8a8a9c";
     cab.appendChild(tt); cab.appendChild(sa);
     cab.addEventListener("click", () => { C.sec[chave] = !aberta; salvarC(); desenharC(); });
     card.appendChild(cab);
@@ -4398,11 +4052,11 @@ $("btnTesteModelo").addEventListener("click", async () => {
   function desenharCInterno() {
     caixaC.innerHTML = "";
     // ---- 1. trecho IN/OUT + fala
-    const t1 = secao("trecho", "1. Trecho na sequência (IN/OUT)");
-    const info = el("div", "rt", C.io ? "Trecho marcado: " + fmtT(C.io.ini) + " até " + fmtT(C.io.fim) + "  (" + (C.io.fim - C.io.ini).toFixed(1).replace(".", ",") + " s)" : "Na timeline: cursor no começo e tecla I; cursor no fim e tecla O. Depois clique em Ler IN/OUT.");
+    const t1 = secao("trecho", "1. Trecho na timeline");
+    const info = el("div", "rt", C.io ? "Trecho marcado: " + fmtT(C.io.ini) + " até " + fmtT(C.io.fim) + "  (" + (C.io.fim - C.io.ini).toFixed(1).replace(".", ",") + " s)" : "Na timeline: cursor no começo e tecla I; cursor no fim e tecla O. Depois clique em Ler o trecho marcado.");
     info.style.fontSize = "12px"; info.style.marginBottom = "4px"; t1.appendChild(info);
     const lin1 = el("div"); lin1.style.display = "flex";
-    const bLer = miniBtn("Ler IN/OUT", async () => {
+    const bLer = miniBtn("Ler o trecho marcado", async () => {
       let r = null, erro = "";
       try { r = await lerInOutC(false); } catch (e) { erro = (e && e.message) ? e.message : String(e); }
       desenharC();
@@ -4420,9 +4074,12 @@ $("btnTesteModelo").addEventListener("click", async () => {
     const lin2 = el("div"); lin2.style.display = "flex"; lin2.style.alignItems = "center";
     const bImg = miniBtn(C.imagem ? "Trocar imagem" : "Escolher imagem", escolherImagemC);
     bImg.style.marginRight = "8px"; lin2.appendChild(bImg);
-    const nomeI = el("div", "rt", C.imagem ? C.nomeImg : "Sem imagem (usa cor lisa)"); nomeI.style.fontSize = "14px"; nomeI.style.flex = "1"; lin2.appendChild(nomeI);
+    const mini = document.createElement("img"); mini.id = "crMini"; mini.style.display = "none"; mini.style.height = "48px"; mini.style.maxWidth = "86px";
+    mini.style.objectFit = "contain"; mini.style.marginRight = "8px"; lin2.appendChild(mini);
+    const nomeI = el("div", "rt", C.imagem ? C.nomeImg : "Sem imagem (usa cor lisa)"); nomeI.style.fontSize = "14px"; nomeI.style.flex = "1"; nomeI.style.minWidth = "0"; nomeI.style.overflow = "hidden"; nomeI.style.textOverflow = "ellipsis"; nomeI.style.whiteSpace = "nowrap"; lin2.appendChild(nomeI);
     if (C.imagem) lin2.appendChild(miniBtn("✕", () => { C.imagem = ""; C.nomeImg = ""; desenharC(); agendarPreviaC(); }));
     t2.appendChild(lin2);
+    setTimeout(mostrarMini, 0);
     t2.appendChild(linha("Escurecer a imagem", stepper(C.fundo, "escurecer", 0, 90, 5, "%")));
     t2.appendChild(linha("Desfoque", stepper(C.fundo, "desfoque", 0, 30, 1, "")));
     t2.appendChild(linha("Zoom lento durante o criativo", bolinha(C.fundo.zoomLento, (on) => { C.fundo.zoomLento = on; agendarPreviaC(); })));
@@ -4431,8 +4088,8 @@ $("btnTesteModelo").addEventListener("click", async () => {
     t2.appendChild(linha("Sumir suave no final", bolinha(C.fundo.saida, (on) => { C.fundo.saida = on; agendarPreviaC(); })));
 
     // ---- prévia
-    const tp = secao("previa", "Prévia (como o criativo fica parado)");
-    const fm = el("div"); fm.style.display = "flex"; fm.style.marginBottom = "6px";
+    const tp = secao("previa", "Prévia");
+    const fm = el("div"); fm.style.display = "flex"; fm.style.flexWrap = "wrap"; fm.style.marginBottom = "6px";
     const botoesC = [];
     for (const [v, n] of [["h", "Vídeo horizontal"], ["v", "Vídeo vertical"]]) {
       const b = el("div", "ed-btn", n); b.style.marginRight = "6px"; b.style.width = "auto"; b.style.paddingLeft = "10px"; b.style.paddingRight = "10px";
@@ -4457,11 +4114,11 @@ $("btnTesteModelo").addEventListener("click", async () => {
     C.textos.forEach((t, i) => {
       const cab = el("div"); cab.style.display = "flex"; cab.style.alignItems = "center"; cab.style.marginTop = "6px";
       const nome = el("div", "rt", t.titulo); nome.style.flex = "1"; nome.style.fontSize = "14px"; cab.appendChild(nome);
-      const ab = el("div", "", "Estilo ▾"); ab.style.fontSize = "12px"; ab.style.cursor = "pointer"; ab.style.padding = "2px 6px"; ab.style.color = C.abertoT === i ? "#b9acff" : "#8a8a9c";
+      const ab = el("div", "", C.abertoT === i ? "Mais ajustes ▾" : "Mais ajustes ▸"); ab.style.fontSize = "12px"; ab.style.cursor = "pointer"; ab.style.padding = "2px 6px"; ab.style.color = C.abertoT === i ? "#b9acff" : "#8a8a9c";
       ab.addEventListener("click", () => { C.abertoT = C.abertoT === i ? -1 : i; desenharC(); agendarPreviaC(); });
       cab.appendChild(ab); t3.appendChild(cab);
       const ta = document.createElement("textarea");
-      ta.value = t.texto; ta.rows = i === 0 ? 9 : 5; ta.style.fontSize = "16px"; ta.style.lineHeight = "22px"; ta.style.minHeight = (i === 0 ? 200 : 120) + "px"; ta.placeholder = i === 0 ? "Escreva a frase (ou use \"Escrever o que foi dito\")" : "Uma por linha, na ordem dos trechos. Ex.:\nMateus 5:5\nMateus 5:9";
+      ta.value = t.texto; ta.rows = i === 0 ? 5 : 3; ta.style.fontSize = "16px"; ta.style.lineHeight = "22px"; ta.style.minHeight = (i === 0 ? 120 : 80) + "px"; ta.placeholder = i === 0 ? "Escreva a frase (ou use \"Escrever o que foi dito\")" : "Uma por linha, na ordem dos trechos. Ex.:\nMateus 5:5\nMateus 5:9";
       ta.style.width = "100%"; ta.style.boxSizing = "border-box"; ta.style.backgroundColor = "#0f0f16"; ta.style.color = "#e6e6ee"; ta.style.border = "1px solid #3a3a4c"; ta.style.borderRadius = "8px"; ta.style.padding = "8px";
       ta.addEventListener("input", () => { t.texto = ta.value; agendarPreviaC(); });
       t3.appendChild(ta);
@@ -4469,12 +4126,14 @@ $("btnTesteModelo").addEventListener("click", async () => {
       if (i === 0) {
         t3.appendChild(linha("Entrar por partes, acompanhando a fala", bolinha(C.pag.ativo, (on) => { C.pag.ativo = on; desenharC(); agendarPreviaC(); })));
         if (C.pag.ativo) t3.appendChild(linha("Quantas linhas por vez", stepper(C.pag, "linhas", 1, 8, 1, "")));
+        if (C.abertoT === i) {
         const ta2 = el("div", "rt", "Espaço do texto (retângulo verde na prévia, com as guias ligadas)"); ta2.style.fontSize = "14px"; ta2.style.marginTop = "6px"; t3.appendChild(ta2);
         t3.appendChild(linha("Largura do espaço", stepper(C.area, "larg", 30, 90, 5, "%")));
         t3.appendChild(linha("Altura do espaço", stepper(C.area, "alt", 10, 90, 5, "%")));
         t3.appendChild(linha("Posição horizontal", stepper(C.area, "x", 10, 90, 1, "%")));
         t3.appendChild(linha("Posição vertical", stepper(C.area, "y", 10, 90, 1, "%")));
-      } else t3.appendChild(linha("Largura do texto na tela", stepper(t, "larg", 30, 90, 5, "%")));
+        }
+      } else if (C.abertoT === i) t3.appendChild(linha("Largura do texto na tela", stepper(t, "larg", 30, 90, 5, "%")));
       if (C.abertoT === i) t3.appendChild(opcoesLinha(t.linha, i, true, i === 0));
     });
 
@@ -4489,17 +4148,10 @@ $("btnTesteModelo").addEventListener("click", async () => {
     }
 
     caixaC.appendChild(linha("Arquivo leve (1080p): mais rápido e menor; em sequência 4K o Premiere amplia", bolinha(!!C.leve, (on) => { C.leve = on; salvarC(); })));
-    const criar = el("div", "ed-btn verde", "🎬 Criar criativo no trecho IN/OUT");
-    criar.style.padding = "14px"; criar.style.fontSize = "15px";
-    criar.addEventListener("click", () => semPressa(criarCriativoC));
-    caixaC.appendChild(criar);
-    const m = el("div", "dica"); m.id = "crMsg"; caixaC.appendChild(m);
   }
 
   function subirAoTopo() { // para a pessoa ver a barra de carregamento e as mensagens
-    try { window.scrollTo(0, 0); } catch (e) { /* segue */ }
-    try { document.documentElement.scrollTop = 0; document.body.scrollTop = 0; } catch (e) { /* segue */ }
-    setTimeout(() => { try { window.scrollTo(0, 0); } catch (e) { /* segue */ } }, 80);
+    rolarPara(0); setTimeout(() => rolarPara(0), 80);
   }
   async function escolherImagemC() {
     try {
@@ -4528,7 +4180,7 @@ $("btnTesteModelo").addEventListener("click", async () => {
     C.ioLido = { nome: r.seq.name || "", pin: r.ini || 0, pout: r.fim || 0 };
     if (!(r.fim > r.ini + 0.3)) {
       C.io = null;
-      if (avisar) msgC("Marque o trecho na timeline: cursor no começo e tecla I, cursor no fim e tecla O. Depois clique em Ler IN/OUT.", true);
+      if (avisar) msgC("Marque o trecho na timeline: cursor no começo e tecla I, cursor no fim e tecla O. Depois clique em Ler o trecho marcado.", true);
       return null;
     }
     C.io = { ini: r.ini, fim: r.fim };
@@ -4556,7 +4208,7 @@ $("btnTesteModelo").addEventListener("click", async () => {
       let clipes = [], ia = -1;
       if (escolha !== "auto") { ia = parseInt(escolha, 10); clipes = ia < nA ? await clipesDe(ia) : []; }
       else for (let i = 0; i < nA && !clipes.length; i++) { clipes = await clipesDe(i); ia = i; }
-      if (!clipes.length) { msgC("Não achei áudio de fala nesse trecho. Confira a trilha de áudio da fala (aba Legendas > Avançado).", true); return; }
+      if (!clipes.length) { msgC("Não achei áudio de fala nesse trecho. Confira a trilha de áudio da fala (aba Legendas > Dicionário e mais opções).", true); return; }
       clipes.sort((x, y) => x.a - y.a);
       const partes = [], tempos = [];
       let k = 0;
@@ -4570,7 +4222,7 @@ $("btnTesteModelo").addEventListener("click", async () => {
         const noClipe = await s(() => c.it.getInPoint());
         const a = Math.max(c.a, ini), b = Math.min(c.b, fim);
         const rr = await chamar("/texto_trecho", { path: arquivo, inicio: noClipe + (a - c.a), fim: noClipe + (b - c.a),
-          model: $("modelo").value, device: $("dispositivo").value, language: "pt" });
+          model: "small", device: "cpu", language: "pt" });
         if (rr.texto) partes.push(rr.texto);
         for (const w of (rr.palavras || [])) tempos.push(Math.max(0, c.a + (w.s - noClipe) - ini));
       }
@@ -4663,14 +4315,14 @@ $("btnTesteModelo").addEventListener("click", async () => {
       let orgC = "";
       try { orgC = await organizarCriativos(ppro, projeto); } catch (e) { /* opcional */ }
       mostrar((criouTrilha ? "Não havia trilha livre, então criei a V" + (iv + 1) + ". " : "") + (trocados ? "Troquei o criativo antigo pelo novo. " : "") + "Pronto! Criativo de " + dur.toFixed(1).replace(".", ",") + " s na trilha V" + (iv + 1) + " a partir de " + fmtT(ini) + infoCr + ". É um clipe normal: arraste para mover ou puxe a ponta para mudar a duração. (Ctrl+Z desfaz.)" + orgC);
-      msgC("Criativo colocado na trilha V" + (iv + 1) + ".");
-    } catch (e) { const m = "Não consegui criar o criativo (etapa: " + etapa + "): " + (e && e.message ? e.message : e); mostrar(m, true); msgC(m, true); }
+    } catch (e) { const m = "Não consegui criar o criativo (etapa: " + etapa + "): " + (e && e.message ? e.message : e); mostrar(m, true); }
   }
+  $("btnCriarCriativo").addEventListener("click", () => { if (C) semPressa(criarCriativoC); });
 
   async function abrirCriativos() {
     MODO_CRIATIVO = true;
     if (!C) C = carregarC();
-    if (!fontes.length) { try { fontes = (await (await fetch(SERVICO + "/estilos/fontes")).json()).fontes || []; } catch (e) { fontes = []; } }
+    if (!fontes.length) { try { fontes = (await (await falar(SERVICO + "/estilos/fontes")).json()).fontes || []; } catch (e) { fontes = []; } }
     desenharCInterno(); agendarPreviaC();
     subirAoTopo(); // aba nova sempre começa no topo
   }
@@ -4690,22 +4342,6 @@ $("btnTesteModelo").addEventListener("click", async () => {
 // guarda/lê escolhas simples deste computador
 const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* sem armazenamento */ } };
 const lerGuardado = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
-
-// ---- Tela inicial: cada cartão abre a aba dele
-(function () {
-  Array.from(document.querySelectorAll("#Inicio .card")).forEach((c) => {
-    // aciona o próprio botão da aba: algumas abas (Criativos, Legendas, Avançado) montam o conteúdo nesse clique
-    c.addEventListener("click", () => {
-      const aba = c.getAttribute("data-aba");
-      const b = $("aba" + aba);
-      if (b) {
-        try { if (typeof b.click === "function") { b.click(); return; } } catch (e) { /* tenta o outro */ }
-        try { b.dispatchEvent(new Event("click")); return; } catch (e) { /* tenta o outro */ }
-      }
-      if (window.abrirAba) window.abrirAba(aba);
-    });
-  });
-})();
 
 // ---- Podcast: ritmo dos cortes (duração mínima e máxima dos planos)
 const RITMOS = {
@@ -5119,11 +4755,17 @@ function ecadMontar(usos, musicas) {
       antes = hora.value;
     });
   }
+  $("ecadPasta").value = lerGuardado("pp_ecadPasta") || "";
+  $("ecadPasta").addEventListener("input", () => guardar("pp_ecadPasta", $("ecadPasta").value));
+  if (aba) aba.addEventListener("click", async () => {
+    if ($("ecadPasta").value) return;
+    try { const p = (await (await falar(SERVICO + "/ecad/pasta")).json()).pasta; if (p && !$("ecadPasta").value) $("ecadPasta").value = p; } catch (e) { /* a pessoa escolhe */ }
+  });
   const bp = $("btnEcadPasta");
   if (bp) bp.addEventListener("click", async () => {
     try {
       const pasta = await require("uxp").storage.localFileSystem.getFolder();
-      if (pasta) $("ecadPasta").value = pasta.nativePath;
+      if (pasta) { $("ecadPasta").value = pasta.nativePath; guardar("pp_ecadPasta", pasta.nativePath); }
     } catch (e) { mostrar("Não consegui abrir o seletor de pastas: " + (e && e.message ? e.message : e), true); }
   });
   const lerUsos = async (seq) => {
@@ -5243,6 +4885,7 @@ function ecadMontar(usos, musicas) {
       if (!ecadEntradas(usos, musicas).length) return mostrar("Nenhuma trilha com código (ex.: BRPJ...) nas faixas de áudio ativas." + aviso, true);
       const nome = ($("ecadNome").value.trim() || seq.name).replace(/[\\/:*?"<>|]/g, "_");
       const pasta = $("ecadPasta").value.trim().replace(/[\\/]+$/, "");
+      if (!pasta) return mostrar("Escolha antes a pasta onde o ECAD vai ser salvo (aba ECAD > Lista > Escolher pasta).", true);
       await gerar(usos, pasta + "\\" + nome, seq, musicas, aviso);
     } catch (e) {
       mostrar("Erro no ECAD:\n" + (e && e.message ? e.message : e), true);
@@ -5295,23 +4938,11 @@ async function montarNaSequenciaInterno(opcoes = {}) {
     const q = (t) => Math.round(t * fps) / fps;
     const tick = async (t) => ppro.TickTime.createWithSeconds(q(t));
     const umQuadro = 1 / fps;
-    // ---- trecho: In/Out marcados, ou os clipes selecionados, ou a sequência toda
     etapa = "ver o trecho";
     let A0 = 0, B0 = await sec(() => origem.getEndTime());
     let trechoTxt = "sequência inteira";
-    try {
-      const pin = await sec(() => origem.getInPoint()), pout = await sec(() => origem.getOutPoint());
-      if (pout > pin + 0.5 && (pin > 0.01 || pout < B0 - 0.01)) { A0 = pin; B0 = pout; trechoTxt = "entre os pontos In e Out"; }
-      else {
-        const sel = await origem.getSelection();
-        const its = sel ? await sel.getTrackItems() : [];
-        if (its && its.length) {
-          let a = Infinity, b = -Infinity;
-          for (const it of its) { a = Math.min(a, await sec(() => it.getStartTime())); b = Math.max(b, await sec(() => it.getEndTime())); }
-          if (b > a + 0.5) { A0 = a; B0 = b; trechoTxt = "só nos " + its.length + " clipes selecionados"; }
-        }
-      }
-    } catch (e) { /* sequência inteira */ }
+    const pedaco = TRECHO_POD === "seq" ? null : await trechoMarcado(origem);
+    if (pedaco) { A0 = pedaco.a; B0 = pedaco.b; trechoTxt = pedaco.texto; }
 
     // ---- análise: a mesma da montagem a partir dos brutos (áudio, vozes, olhar, ritmo)
     etapa = "escolher o melhor áudio";
@@ -5481,7 +5112,7 @@ async function montarNaSequenciaInterno(opcoes = {}) {
 
     let buracos = "";
     nova = await seqCopia();
-    try { const rb = await corrigirBuracosSeq(ppro, projeto, nova, { a: A0, b: B0 }); buracos = "\nBuracos de câmera: " + (rb.n ? rb.texto : "nenhum"); } catch (e) { buracos = "\nNão consegui conferir buracos de câmera: " + (e && e.message ? e.message : e); }
+    try { const rb = await corrigirBuracosSeq(ppro, projeto, nova, { a: A0, b: B0 }); buracos = "\nBuracos de câmera: " + (rb.n ? rb.texto : "nenhum"); } catch (e) { avisos.push("não consegui conferir os trechos pretos: " + (e && e.message ? e.message : e)); }
     // renomeia só no fim (renomear invalida as referências à sequência) e abre a cópia pronta
     try { const pi = await nova.getProjectItem(); projeto.lockedAccess(() => { projeto.executeTransaction((c) => { c.addAction(pi.createSetNameAction(nomeNovo)); }, "Podcast: nome"); }); } catch (e) { avisos.push("não consegui renomear a cópia"); }
     await dormir(300);
@@ -5490,10 +5121,9 @@ async function montarNaSequenciaInterno(opcoes = {}) {
     try { await projeto.openSequence(pronta); } catch (e) { /* segue */ } // setActiveSequence sozinho não abre a aba
     try { await projeto.setActiveSequence(pronta); } catch (e) { /* fica onde está */ }
 
-    mostrar("Pronto: sequência \"" + nomeNovo + "\" criada como cópia da sua (mesmo tamanho, seus trechos, seu áudio e seus efeitos).\n" +
+    mostrarPronto("Pronto! A sequência \"" + nomeNovo + "\" já está aberta. É uma cópia: a sua original não mudou.", avisos,
       trocas + " trocas de câmera (" + trechoTxt + "), " + totalCortes + " cortes nos clipes, " + ligados + " pedaços ligados e " + desligados + " desligados (nada foi apagado: reative com Shift+E).\n" +
-      "O áudio é o que já estava na sua sequência." + buracos +
-      (avisos.length ? "\nAVISOS:\n- " + avisos.slice(0, 8).join("\n- ") : ""));
+      "O áudio é o que já estava na sua sequência." + buracos);
     copiaFeita = null;
     return true;
   } catch (e) {
@@ -5512,4 +5142,295 @@ async function montarNaSequenciaInterno(opcoes = {}) {
   if (!o) return;
   try { const g = localStorage.getItem("ppOnde"); if (g) o.value = g; } catch (e) { /* segue */ }
   o.addEventListener("change", () => { try { localStorage.setItem("ppOnde", o.value); } catch (e) { /* segue */ } });
+})();
+
+// =====================================================================================
+// ---- Limpar áudio: prévia do in/out e envio para a timeline (motor instalado à parte)
+// =====================================================================================
+(function () {
+  const AJUSTES = { fala: [-12, 12, 0], musica: [-60, 6, -40], fundo: [-60, 6, -40], graves: [-12, 12, 3], medios: [-12, 12, -2.5], agudos: [-12, 12, 3], nivelador: [0, 100, 60], tubo: [0, 100, 25], volume: [-30, -10, -17] };
+  const GRUPOS = {
+    laMistura: [["fala", "Fala"], ["musica", "Música (e zumbido de drone)"], ["fundo", "Fundo (ruído, chiado)"]],
+    laEq: [["graves", "Graves (corpo)"], ["medios", "Médios (caixa)"], ["agudos", "Agudos (clareza)"]],
+    laVoz: [["nivelador", "Nivelador de fala"], ["tubo", "Compressor de tubo"], ["volume", "Volume final"]],
+  };
+  const valores = {};
+  let motor = "";
+  let previa = null;      // { pedido, chave } do trecho que está na prévia
+  let refazer = 0;        // conta as mudanças de ajuste ainda não ouvidas
+  let refazendo = false;
+  let minhaTarefa = 0;    // TAREFA_ID do clique: se mudar, foi "Parar esta ação"
+
+  function dizer(texto, erro) { globalMostrar(texto, erro); mostrar(texto, erro); }
+  const textoErro = (e) => (e && e.message ? e.message : String(e));
+
+  async function chamarMotor(rota, corpo) {
+    let r;
+    try {
+      r = await fetch(motor + rota, corpo === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+    } catch (e) { throw new Error("O motor de limpeza não respondeu. Clique de novo na aba Limpar áudio."); }
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.erro || "Erro no motor de limpeza");
+    return d;
+  }
+
+  // ---- instalação
+  const mostrarParte = (id) => {
+    ["laInstalar", "laInstalando", "laUso"].forEach((x) => { $(x).style.display = x === id ? "block" : "none"; });
+    $("lePeInstalar").style.display = id === "laInstalar" ? "block" : "none";
+    $("lePeUso").style.display = id === "laUso" ? "block" : "none";
+  };
+  let vigiando = false;
+  // sem o chamar() do painel: ele recusa pedidos depois de um "Parar esta ação"
+  async function pedir(rota, corpo) {
+    const r = await falar(SERVICO + rota, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.erro || "Erro no programa local");
+  }
+  const ligarMotor = () => pedir("/limpeza/ligar", {});
+  async function conferir() {
+    if (vigiando) return;
+    vigiando = true;
+    try {
+      let instalava = false;
+      for (;;) {
+        const e = await (await falar(SERVICO + "/limpeza/estado")).json();
+        motor = "http://127.0.0.1:" + e.porta;
+        if (e.instalacao.rodando) {
+          instalava = true;
+          mostrarParte("laInstalando");
+          $("laCancelar").style.display = "block";
+          const s = e.instalacao.segundos;
+          $("laFase").textContent = "Instalando... " + e.instalacao.fase + "\nTempo: " + Math.floor(s / 60) + " min " + (s % 60) + " s" + (e.instalacao.gb ? "  |  Arquivos baixados: " + String(e.instalacao.gb).replace(".", ",") + " GB" : "") + "\nCostuma levar de 5 a 20 minutos, conforme a internet. Pode usar as outras abas enquanto isso.";
+          await dormir(2000);
+          continue;
+        }
+        let pronto = e.instalado && e.ligado;
+        if (e.instalado && !e.ligado) {
+          mostrarParte("laInstalando"); $("laCancelar").style.display = "none"; $("laFase").textContent = "Ligando o motor de limpeza...";
+          try { await ligarMotor(); pronto = true; } catch (x) { e.instalacao.erro = e.instalacao.erro || textoErro(x); }
+        }
+        if (pronto) {
+          mostrarParte("laUso");
+          atualizarTrilhas();
+          if (instalava) dizer("Instalado! Marque o trecho com I e O e gere a prévia.");
+          else if (e.processador) dizer("Este computador limpa pelo processador: conte cerca de 10 vezes a duração do trecho na primeira prévia.");
+          break;
+        }
+        mostrarParte("laInstalar");
+        const p = e.placa;
+        $("laPlaca").textContent = !p ? "Não achei placa NVIDIA. Funciona pelo processador, mas é bem mais lento: cerca de 10 vezes a duração do trecho. Use trechos curtos."
+          : !p.driver_ok ? "Sua placa: " + p.nome + ". O driver " + p.driver + " é antigo. Atualize o driver da NVIDIA antes de instalar; sem isso a limpeza usa o processador e fica bem mais lenta."
+          : p.gb < 4 ? "Sua placa: " + p.nome + " (" + p.gb + " GB). O recomendado é 4 GB ou mais; aqui a limpeza vai usar o processador e será bem mais lenta."
+          : "Sua placa: " + p.nome + " (" + p.gb + " GB). Este computador atende ao recomendado.";
+        $("laDisco").innerHTML = e.discos.map((d, i) => "<option value='" + d.letra + "'" + (i ? "" : " selected") + ">" + d.letra + ": (" + d.livre + " GB livres" + (d.livre < e.precisa ? ", precisa de " + e.precisa : "") + ")</option>").join("");
+        if (e.discos.length) $("laDisco").value = e.discos[0].letra;
+        if (e.instalacao.erro) { $("laPlaca").textContent += "\n\nNão deu certo: " + e.instalacao.erro; mostrar(e.instalacao.erro, true); }
+        break;
+      }
+    } catch (e) { mostrar(textoErro(e), true); mostrarParte("laInstalando"); $("laFase").textContent = "Não consegui abrir a limpeza de áudio: " + textoErro(e) + "\nClique de novo na aba para tentar outra vez."; }
+    vigiando = false;
+  }
+  $("abaAudio").addEventListener("click", conferir);
+  $("laBtnInstalar").addEventListener("click", async () => {
+    try { await pedir("/limpeza/instalar", { disco: $("laDisco").value }); await conferir(); } catch (e) { mostrar(textoErro(e), true); $("laPlaca").textContent = textoErro(e); }
+  });
+  $("laCancelar").addEventListener("click", () => { pedir("/limpeza/cancelar", {}).catch(() => {}); $("laFase").textContent = "Cancelando..."; });
+
+  // ---- controles
+  function escrever(id, v, moverBarra) {
+    const [min, max] = AJUSTES[id];
+    v = Math.round(Math.min(max, Math.max(min, Number(v))) * 2) / 2;
+    const mudou = valores[id] !== undefined && valores[id] !== v;
+    valores[id] = v;
+    if (mudou) ajusteMudou();
+    if (moverBarra) $("las_" + id).value = v;
+    const un = id === "nivelador" || id === "tubo" ? "%" : id === "volume" ? " LUFS" : " dB";
+    $("lav_" + id).textContent = (id === "musica" || id === "fundo") && v <= -60 ? "desligado" : (v > 0 && un === " dB" ? "+" : "") + String(v).replace(".", ",") + un;
+  }
+  for (const grupo of Object.keys(GRUPOS)) {
+    $(grupo).innerHTML = GRUPOS[grupo].map(([id, nome]) => {
+      const [min, max, ini] = AJUSTES[id];
+      return `<div class="ajuste"><div class="topo"><span>${nome}</span><span id="lav_${id}"></span></div>
+        <div class="controle"><div class="passo" id="laa_${id}">−</div>
+        <sp-slider id="las_${id}" min="${min}" max="${max}" step="${max - min >= 60 ? 1 : 0.5}" value="${ini}"></sp-slider>
+        <div class="passo" id="lab_${id}">+</div></div></div>`;
+    }).join("");
+    for (const [id] of GRUPOS[grupo]) {
+      const passo = AJUSTES[id][1] - AJUSTES[id][0] >= 60 ? 5 : 0.5;
+      $("las_" + id).addEventListener("input", (e) => escrever(id, e.target.value, false));
+      $("laa_" + id).addEventListener("click", () => escrever(id, valores[id] - passo, true));
+      $("lab_" + id).addEventListener("click", () => escrever(id, valores[id] + passo, true));
+      escrever(id, AJUSTES[id][2], true);
+    }
+  }
+  $("laPadrao").addEventListener("click", () => { for (const id of Object.keys(AJUSTES)) escrever(id, AJUSTES[id][2], true); });
+
+  // ---- leitura da timeline
+  const seg = async (t) => (await t).seconds;
+  async function lerTrilha(seq, i) {
+    const saida = [];
+    for (const it of await (await seq.getAudioTrack(i)).getTrackItems(1, false)) {
+      let desligado = false;
+      try { desligado = !!(await it.isDisabled()); } catch (e) { /* versao sem essa leitura */ }
+      saida.push({ it, ini: await seg(it.getStartTime()), fim: await seg(it.getEndTime()), desligado });
+    }
+    return saida;
+  }
+
+  async function atualizarTrilhas() {
+    try {
+      const seq = await (await require("premierepro").Project.getActiveProject()).getActiveSequence();
+      const n = await seq.getAudioTrackCount(), atual = $("laTrilha").value;
+      $("laTrilha").innerHTML = '<option value="auto">Automática (primeira com clipe)</option>' + Array.from({ length: n }, (_, i) => '<option value="' + i + '">A' + (i + 1) + "</option>").join("");
+      $("laTrilha").value = atual === "auto" || Number(atual) < n ? atual : "auto";
+    } catch (e) { /* sem sequência aberta: fica no automático */ }
+  }
+
+  async function lerTrecho() {
+    const ppro = require("premierepro");
+    const projeto = await ppro.Project.getActiveProject();
+    const seq = projeto && await projeto.getActiveSequence();
+    if (!seq) throw new Error("Nenhuma sequência ativa. Clique na timeline e tente de novo.");
+    const fimSeq = await seg(seq.getEndTime());
+    const A = Math.max(0, await seg(seq.getInPoint())), B = Math.min(await seg(seq.getOutPoint()), fimSeq);
+    if (!(B > A + 0.5)) throw new Error("Marque o trecho: cursor no começo e tecla I, cursor no fim e tecla O.");
+
+    const n = await seq.getAudioTrackCount(), trilhas = [];
+    for (let i = 0; i < n; i++) trilhas.push(await lerTrilha(seq, i));
+    const noTrecho = (c) => c.fim > A + 0.01 && c.ini < B - 0.01;
+    const serve = (i) => trilhas[i].some((c) => !c.desligado && noTrecho(c));
+    let ia = -1;
+    if ($("laTrilha").value !== "auto") ia = Number($("laTrilha").value);
+    else for (let i = 0; i < n && ia < 0; i++) {
+      let mudo = false;
+      try { mudo = !!(await (await seq.getAudioTrack(i)).isMuted()); } catch (e) { /* segue */ }
+      if (!mudo && serve(i)) ia = i;
+    }
+    if (ia < 0 || ia >= n || !serve(ia)) throw new Error("Não achei áudio nesse trecho" + (ia >= 0 ? " na trilha A" + (ia + 1) : "") + ".");
+
+    const usados = trilhas[ia].filter((c) => !c.desligado && noTrecho(c)), clipes = [];
+    for (const c of usados) {
+      let vel = 1;
+      try { vel = Number(await c.it.getSpeed()); } catch (e) { /* versao sem essa leitura */ }
+      if (vel && Math.abs(vel - 1) > 0.001) throw new Error("Há um clipe com velocidade alterada na A" + (ia + 1) + ". Volte para 100% antes de limpar.");
+      let path = null;
+      try { path = await ppro.ClipProjectItem.cast(await c.it.getProjectItem()).getMediaFilePath(); } catch (e) { /* sequencia aninhada */ }
+      if (!path) throw new Error("Há uma sequência aninhada ou clipe sem arquivo na A" + (ia + 1) + ". Limpe dentro da sequência original.");
+      const a = Math.max(c.ini, A), b = Math.min(c.fim, B), ent = await seg(c.it.getInPoint());
+      clipes.push({ path, ini: ent + a - c.ini, fim: ent + b - c.ini, pos: a - A });
+    }
+
+    const pedido = { clipes, dur: B - A, projeto: projeto.path, nome: seq.name };
+    return { ppro, projeto, seq, A, B, n, trilhas, ia, usados, noTrecho, pedido, chave: JSON.stringify([clipes, B - A]) };
+  }
+
+  // manda o trabalho para o motor e espera terminar; "Parar esta ação" troca o TAREFA_ID
+  async function trabalhar(pedido, comPrevia, quieto) {
+    const parou = () => !quieto && minhaTarefa !== TAREFA_ID;
+    if (parou()) throw new Error("Ação parada por você.");
+    await chamarMotor("/limpar", { ...pedido, previa: comPrevia, ajustes: { ...valores } });
+    for (;;) {
+      await dormir(300);
+      if (parou()) { chamarMotor("/parar", {}).catch(() => {}); throw new Error("Ação parada por você."); }
+      const e = await chamarMotor("/estado");
+      if (e.fase === "erro") throw new Error(e.erro);
+      if (e.fase === "pronto") return e;
+      (quieto ? (t) => { globalMostrar(t); } : dizer)(e.fase + "... " + (e.segundos || 0) + " s");
+    }
+  }
+
+  async function atualizarPrevia(quieto) {
+    let feito;
+    do { feito = refazer; await trabalhar(previa.pedido, true, quieto); } while (feito !== refazer);
+    dizer("Prévia atualizada. Se gostou, clique em Colocar na timeline.");
+  }
+
+  async function gerarPrevia() {
+    dizer("Lendo o trecho...");
+    const t = await lerTrecho();
+    previa = { pedido: t.pedido, chave: t.chave };
+    try { await atualizarPrevia(false); } catch (e) { previa = null; $("laPlayer").style.display = "none"; throw e; }
+    $("laPlayer").style.display = "block";
+    await tocar({ pos: 0, qual: "limpo" });
+  }
+
+  // mexeu num controle: espera a mão parar e refaz a prévia sem travar o resto do painel
+  function ajusteMudou() {
+    const meu = ++refazer;
+    if (!previa) return;
+    setTimeout(async () => {
+      if (meu !== refazer || refazendo || ocupado || !previa) return;
+      refazendo = true;
+      try { await atualizarPrevia(true); } catch (e) { dizer(textoErro(e), true); }
+      refazendo = false;
+    }, 400);
+  }
+
+  let acompanhando = false, som = { tocando: false, qual: "limpo", dur: 0 };
+  async function tocar(opcoes) { await chamarMotor("/tocar", opcoes); acompanhar(); }
+  async function acompanhar() {
+    if (acompanhando) return;
+    acompanhando = true;
+    try {
+      for (;;) {
+        som = (await chamarMotor("/estado")).som;
+        $("laTocar").textContent = som.tocando ? "Parar" : "Tocar";
+        marcarChip("laQual", som.qual);
+        $("laPos").value = som.dur ? Math.round(100 * som.pos / som.dur) : 0;
+        $("laTempo").textContent = Math.floor(som.pos / 60) + ":" + String(Math.floor(som.pos % 60)).padStart(2, "0");
+        if (!som.tocando) break;
+        await dormir(500);
+      }
+    } catch (e) { /* o motor desligou: o próximo clique avisa */ }
+    acompanhando = false;
+  }
+
+  async function colocar() {
+    dizer("Lendo o trecho...");
+    const trecho = await lerTrecho(), { ppro, projeto, seq, A, B, n, trilhas, ia, usados, noTrecho } = trecho;
+    await chamarMotor("/silencio", {});
+    if (previa && previa.chave !== trecho.chave) {
+      previa = null; $("laPlayer").style.display = "none";
+      throw new Error("O in/out ou os clipes mudaram depois da prévia. Gere a prévia de novo, ou clique em Colocar na timeline outra vez para colocar sem ouvir.");
+    }
+    const e = await trabalhar(trecho.pedido, false, false);
+
+    dizer("Colocando na timeline...");
+    await projeto.importFiles([e.arquivo], true, await projeto.getRootItem(), false);
+    let item = null;
+    for (let k = 0; k < 20 && !item; k++) { await dormir(500); const a = await acharClipe(ppro, projeto, e.arquivo); item = a && a.item; }
+    const onde = "\nO arquivo está em:\n" + e.arquivo;
+    if (!item) throw new Error("O áudio ficou pronto, mas o Premiere não importou." + onde);
+    // primeira trilha vazia no trecho abaixo do original; se nao houver, o indice n cria uma nova
+    let livre = ia + 1;
+    while (livre < n && trilhas[livre].some(noTrecho)) livre++;
+    const editor = await ppro.SequenceEditor.getEditor(seq), t = await ppro.TickTime.createWithSeconds(A);
+    await executar(projeto, "Limpar áudio: colocar", () => editor.createOverwriteItemAction(item, t, 0, livre));
+    await dormir(600);
+    const entrou = livre < await seq.getAudioTrackCount() && (await lerTrilha(seq, livre)).some((c) => Math.abs(c.ini - A) < 0.05);
+    if (!entrou) throw new Error("O áudio ficou pronto e está no projeto, mas não entrou na timeline. Arraste para uma trilha vazia no ponto de entrada." + onde);
+
+    // sem isto o original e o limpo tocariam juntos; so desliga clipe que esta inteiro no trecho
+    const inteiros = usados.filter((c) => c.ini >= A - 0.05 && c.fim <= B + 0.05);
+    let desligou = false;
+    try {
+      for (const c of inteiros) await executar(projeto, "Limpar áudio: desligar original", () => c.it.createSetDisabledAction(true));
+      desligou = inteiros.length === usados.length;
+    } catch (err) { /* avisa abaixo */ }
+    dizer("Pronto! Áudio limpo na A" + (livre + 1) + ".\n" + (desligou
+      ? "O original da A" + (ia + 1) + " foi desligado (não apagado)."
+      : "ATENÇÃO: o original da A" + (ia + 1) + " ainda está tocando junto. Corte no in/out e desligue o pedaço.") + onde);
+  }
+
+  const acao = (tarefa) => () => {
+    if (refazendo) return dizer("Atualizando a prévia. Clique de novo em um instante.");
+    return semPressa(async () => { minhaTarefa = TAREFA_ID; try { await tarefa(); } catch (e) { dizer(textoErro(e), true); } });
+  };
+  const avisar = (p) => p.catch((e) => dizer(textoErro(e), true));
+  $("laPrevia").addEventListener("click", acao(gerarPrevia));
+  $("laColocar").addEventListener("click", acao(colocar));
+  $("laTocar").addEventListener("click", () => avisar(som.tocando ? chamarMotor("/silencio", {}) : tocar({})));
+  document.querySelectorAll("#laQual .chip").forEach((c) => c.addEventListener("click", () => avisar(tocar({ qual: c.getAttribute("data-v") }))));
+  $("laPos").addEventListener("change", (e) => avisar(tocar({ pos: Number(e.target.value) / 100 * som.dur })));
 })();
