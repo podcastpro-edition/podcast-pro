@@ -14,8 +14,19 @@ async function falar(endereco, pedido) {
   }
 }
 
+// recolhe a caixa de baixo para sobrar espaço; recolhida, a alça mostra a mensagem do momento
+let RODAPE_FECHADO = false;
+function recolherRodape(fechar) {
+  RODAPE_FECHADO = fechar;
+  $("rodape").className = fechar ? "fechado" : "";
+  $("rodAlca").textContent = fechar ? "▸ " + status.textContent.split("\n")[0] : "▾ Recolher";
+  if (fechar && !CARREGANDO.ativo) $("carregando").style.display = "none";
+}
+$("rodAlca").addEventListener("click", () => recolherRodape(!RODAPE_FECHADO));
+
 function escreverStatus(texto, erro, detalhes) {
   status.textContent = texto;
+  if (RODAPE_FECHADO) recolherRodape(!erro); // erro nunca fica escondido
   status.className = erro ? "erro" : "";
   $("statusDet").textContent = detalhes || "";
   $("statusDet").style.display = "none";
@@ -77,6 +88,7 @@ function carregando(ligar, erro) {
     const falhou = status.className === "erro";
     barra.style.backgroundColor = falhou ? "#c0392b" : "#2e7d4f";
     txt.textContent = falhou ? "✖ Deu erro:" : "✔ Terminou";
+    if (RODAPE_FECHADO) caixa.style.display = "none";
   }
 }
 
@@ -2626,7 +2638,7 @@ const AJUDA = {
   Silencios: "1. Abra uma sequência que tenha só o vídeo que você quer cortar.\n2. Escolha o ritmo e clique em Ver quanto vai ser cortado.\n3. Se gostou, clique em Cortar silêncios. Sai uma sequência nova; a original não muda.",
   Buscar: "1. Escreva o assunto ou palavras que foram faladas.\n2. Clique em Buscar na fala.\n3. Se quiser, monte uma sequência só com os trechos achados.",
   Extras: "Zoom nos cortes: aproxima a imagem a cada corte, para dar ritmo. Escolha a trilha e clique em Aplicar zoom. Muda a sequência aberta; Tirar o zoom desfaz.\n\nCapítulos: divide o podcast por assunto e escreve a lista para a descrição do YouTube.",
-  Audio: "1. Na timeline, marque o trecho: cursor no começo e tecla I, cursor no fim e tecla O.\n2. Clique em Gerar prévia, ouça e compare Original e Limpo enquanto mexe nos controles.\n3. Gostou? Clique em Colocar na timeline. O áudio original é desligado, não apagado.",
+  Audio: "1. Na timeline, marque o trecho: cursor no começo e tecla I, cursor no fim e tecla O.\n2. Clique em Gerar prévia, ouça e compare Original e Limpo enquanto mexe nos controles. Para guardar o seu ajuste, dê um nome e clique em Salvar ajuste.\n3. Gostou? Clique em Colocar na timeline. O áudio original é desligado, não apagado.\n4. Para rever os ajustes de um áudio limpo, clique nele na timeline com esta aba aberta.",
   Ecad: "1. Abra a sequência pronta, com as músicas nas trilhas de áudio.\n2. Escolha a pasta e procure os áudios sem código.\n3. Em Lista, gere o texto do ECAD; em Planilha, a planilha do Excel.",
   Avancado: "Procurar atualização: baixa a versão mais nova.\n\nReiniciar o programa e recarregar: use quando algo travar ou parar de responder.\n\nDiagnóstico: mostra o que o programa enxerga na sequência. Serve para pedir ajuda.",
 };
@@ -2649,6 +2661,8 @@ const AJUDA = {
     if (POPUP_INFO) { $("popup").style.display = "none"; POPUP_INFO = false; }
     if (!CARREGANDO.ativo) $("carregando").style.display = "none"; // o "Terminou" era da aba anterior
     rolarPara(0);
+    $("rodAlca").style.display = nome === "Inicio" ? "none" : "block";
+    recolherRodape(false);
     encaixar();
   }
   window.abrirAba = abrir;
@@ -5148,13 +5162,22 @@ async function montarNaSequenciaInterno(opcoes = {}) {
 // ---- Limpar áudio: prévia do in/out e envio para a timeline (motor instalado à parte)
 // =====================================================================================
 (function () {
-  const AJUSTES = { fala: [-12, 12, 0], musica: [-60, 6, -40], fundo: [-60, 6, -40], graves: [-12, 12, 3], medios: [-12, 12, -2.5], agudos: [-12, 12, 3], nivelador: [0, 100, 60], tubo: [0, 100, 25], volume: [-30, -10, -17] };
+  const AJUSTES = { fala: [-12, 12, 0], musica: [-60, 6, -60], fundo: [-60, 6, -12], graves: [-12, 12, 0], medios: [-12, 12, 0], agudos: [-12, 12, 0], nivelador: [0, 100, 0], tubo: [0, 100, 0], volume: [-30, -10, -17] };
   const GRUPOS = {
     laMistura: [["fala", "Fala"], ["musica", "Música (e zumbido de drone)"], ["fundo", "Fundo (ruído, chiado)"]],
     laEq: [["graves", "Graves (corpo)"], ["medios", "Médios (caixa)"], ["agudos", "Agudos (clareza)"]],
     laVoz: [["nivelador", "Nivelador de fala"], ["tubo", "Compressor de tubo"], ["volume", "Volume final"]],
   };
+  // o que cada força muda em relação ao padrão de AJUSTES
+  const FORCAS = {
+    leve: [{ musica: -8, fundo: -8, graves: 1.5, medios: -2.5, agudos: 1.5 }, "Tira um pouco do ruído e mantém bastante do som do lugar."],
+    padrao: [{}, "Tira a música e o drone, mantém um pouco do som do lugar e não mexe no tom da voz."],
+    forte: [{ musica: -40, fundo: -40, graves: 3, medios: -5, agudos: 3.5 }, "Quase silêncio atrás da voz, com mais peso. Em gravação de rua pode soar artificial."],
+  };
+  const daForca = (f, id) => (id in FORCAS[f][0] ? FORCAS[f][0][id] : AJUSTES[id][2]);
   const valores = {};
+  let meus = {};  // ajustes salvos pela pessoa: { nome: valores }; ficam no painel e valem em qualquer projeto
+  try { meus = JSON.parse(localStorage.getItem("ppLimpeza")) || {}; } catch (e) { /* começa vazio */ }
   let motor = "";
   let previa = null;      // { pedido, chave } do trecho que está na prévia
   let refazer = 0;        // conta as mudanças de ajuste ainda não ouvidas
@@ -5214,14 +5237,14 @@ async function montarNaSequenciaInterno(opcoes = {}) {
           mostrarParte("laUso");
           atualizarTrilhas();
           if (instalava) dizer("Instalado! Marque o trecho com I e O e gere a prévia.");
-          else if (e.processador) dizer("Este computador limpa pelo processador: conte cerca de 10 vezes a duração do trecho na primeira prévia.");
+          else if (e.processador) dizer("Este computador limpa pelo processador: conte 4 vezes a duração do trecho, ou mais, na primeira prévia. Leve e Forte são bem mais rápidas.");
           break;
         }
         mostrarParte("laInstalar");
         const p = e.placa;
-        $("laPlaca").textContent = !p ? "Não achei placa NVIDIA. Funciona pelo processador, mas é bem mais lento: cerca de 10 vezes a duração do trecho. Use trechos curtos."
-          : !p.driver_ok ? "Sua placa: " + p.nome + ". O driver " + p.driver + " é antigo. Atualize o driver da NVIDIA antes de instalar; sem isso a limpeza usa o processador e fica bem mais lenta."
-          : p.gb < 4 ? "Sua placa: " + p.nome + " (" + p.gb + " GB). O recomendado é 4 GB ou mais; aqui a limpeza vai usar o processador e será bem mais lenta."
+        $("laPlaca").textContent = !p ? "Não achei placa NVIDIA. Funciona pelo processador, mas é mais lento: conte 4 vezes a duração do trecho, ou mais. Leve e Forte são bem mais rápidas."
+          : !p.driver_ok ? "Sua placa: " + p.nome + ". O driver " + p.driver + " é antigo. Atualize o driver da NVIDIA antes de instalar; sem isso a limpeza usa o processador e fica mais lenta."
+          : p.gb < 4 ? "Sua placa: " + p.nome + " (" + p.gb + " GB). O recomendado é 4 GB ou mais; aqui a limpeza vai usar o processador e será mais lenta."
           : "Sua placa: " + p.nome + " (" + p.gb + " GB). Este computador atende ao recomendado.";
         $("laDisco").innerHTML = e.discos.map((d, i) => "<option value='" + d.letra + "'" + (i ? "" : " selected") + ">" + d.letra + ": (" + d.livre + " GB livres" + (d.livre < e.precisa ? ", precisa de " + e.precisa : "") + ")</option>").join("");
         if (e.discos.length) $("laDisco").value = e.discos[0].letra;
@@ -5247,6 +5270,34 @@ async function montarNaSequenciaInterno(opcoes = {}) {
     if (moverBarra) $("las_" + id).value = v;
     const un = id === "nivelador" || id === "tubo" ? "%" : id === "volume" ? " LUFS" : " dB";
     $("lav_" + id).textContent = (id === "musica" || id === "fundo") && v <= -60 ? "desligado" : (v > 0 && un === " dB" ? "+" : "") + String(v).replace(".", ",") + un;
+    marcarForca();
+  }
+  function marcarForca() {
+    const todos = Object.keys(AJUSTES), meu = Object.keys(meus).find((x) => todos.every((k) => valores[k] === meus[x][k]));
+    const f = Object.keys(FORCAS).find((x) => ["musica", "fundo"].every((k) => valores[k] === daForca(x, k)));
+    marcarChip("laForca", meu ? "meu:" + meu : f);
+    $("laForcaInfo").textContent = meu ? "Ajuste salvo por você. Vale em qualquer projeto." : f ? FORCAS[f][1] : "Ajuste feito por você na Mistura.";
+    $("laNovo").style.display = meu || (f && todos.every((k) => valores[k] === daForca(f, k))) ? "none" : "flex";
+    $("laApagar").style.display = meu ? "block" : "none";
+    $("laApagar").textContent = meu ? "Apagar o ajuste " + meu : "";
+    return meu;
+  }
+  function mostrarMeus() {
+    document.querySelectorAll("#laForca .meu").forEach((c) => c.parentNode.removeChild(c));
+    for (const nome of Object.keys(meus)) {
+      const c = document.createElement("div");
+      c.className = "chip meu";
+      c.setAttribute("data-v", "meu:" + nome);
+      c.textContent = nome;
+      c.addEventListener("click", () => { const m = meus[nome]; for (const id of Object.keys(AJUSTES)) escrever(id, id in m ? m[id] : AJUSTES[id][2], true); });
+      $("laForca").appendChild(c);
+    }
+    marcarForca();
+  }
+  function guardarMeus(novos) {
+    localStorage.setItem("ppLimpeza", JSON.stringify(novos));
+    meus = novos;
+    mostrarMeus();
   }
   for (const grupo of Object.keys(GRUPOS)) {
     $(grupo).innerHTML = GRUPOS[grupo].map(([id, nome]) => {
@@ -5264,7 +5315,57 @@ async function montarNaSequenciaInterno(opcoes = {}) {
       escrever(id, AJUSTES[id][2], true);
     }
   }
-  $("laPadrao").addEventListener("click", () => { for (const id of Object.keys(AJUSTES)) escrever(id, AJUSTES[id][2], true); });
+  const usarForca = (f) => { for (const id of Object.keys(AJUSTES)) escrever(id, daForca(f, id), true); };
+  document.querySelectorAll("#laForca .chip").forEach((c) => c.addEventListener("click", () => usarForca(c.getAttribute("data-v"))));
+  $("laPadrao").addEventListener("click", () => usarForca("padrao"));
+  mostrarMeus();
+  $("laSalvar").addEventListener("click", () => {
+    const nome = $("laNome").value.trim().slice(0, 24);
+    if (!nome) return dizer("Escreva um nome para o ajuste antes de salvar.", true);
+    const salvar = () => {
+      try { guardarMeus({ ...meus, [nome]: { ...valores } }); } catch (e) { return dizer("Não consegui salvar o ajuste: " + textoErro(e), true); }
+      $("laNome").value = "";
+      dizer("Ajuste " + nome + " salvo. Ele fica ao lado de Leve, Padrão e Forte, em qualquer projeto.");
+    };
+    if (!(nome in meus)) return salvar();
+    popup("Trocar o ajuste " + nome + "?", "Já existe um ajuste com esse nome. Os valores antigos serão trocados pelos de agora.", [{ rotulo: "Trocar", acao: salvar }, { rotulo: "Cancelar" }]);
+  });
+  $("laApagar").addEventListener("click", () => {
+    const nome = marcarForca();
+    if (!nome) return;
+    popup("Apagar o ajuste " + nome + "?", "Os controles ficam como estão. Só o botão salvo some.", [{ rotulo: "Apagar", acao: () => { const m = { ...meus }; delete m[nome]; guardarMeus(m); dizer("Ajuste " + nome + " apagado."); } }, { rotulo: "Cancelar" }]);
+  });
+
+  // ---- clicou num áudio limpo pelo plugin: os controles vão para os ajustes gravados nele
+  const porValores = (v) => { for (const id of Object.keys(AJUSTES)) escrever(id, v[id], true); };
+  let clipeVisto = "", antes = null, olhando = false;
+  async function olharClipe() {
+    if (olhando || ocupado || refazendo || !motor || !$("Audio").className.includes("visivel") || $("laUso").style.display === "none") return;
+    olhando = true;
+    try {
+      const ppro = require("premierepro"), projeto = await ppro.Project.getActiveProject(), seq = projeto && await projeto.getActiveSequence();
+      const sel = seq && await seq.getSelection(), itens = (sel && await sel.getTrackItems()) || [];
+      let path = "";
+      if (itens.length === 1) path = await (await ppro.ClipProjectItem.cast(await itens[0].getProjectItem())).getMediaFilePath();
+      if (path !== clipeVisto) {
+        clipeVisto = path; // uma vez por clique: depois a pessoa pode mexer à vontade com o clipe selecionado
+        const v = /\.wav$/i.test(path) ? (await chamarMotor("/ajustes_do_arquivo", { path })).ajustes : null;
+        if (v) {
+          const mudou = Object.keys(AJUSTES).some((id) => valores[id] !== v[id]);
+          if (mudou) { antes = { ...valores }; porValores(v); $("laVoltar").style.display = "block"; }
+          dizer(mudou ? "Controles trocados para os ajustes usados neste clipe." : "Este clipe usou os mesmos ajustes que estão nos controles.");
+        } else if (/ - LIMPO /.test(path)) dizer("Este áudio foi limpo antes de o plugin guardar os ajustes no arquivo. Não dá para saber quais foram.");
+      }
+    } catch (e) { /* sem sequência ou clipe sem arquivo: nada a ler */ }
+    olhando = false;
+  }
+  setInterval(olharClipe, 1000);
+  $("laVoltar").addEventListener("click", () => {
+    if (antes) porValores(antes);
+    antes = null;
+    $("laVoltar").style.display = "none";
+    dizer("Os controles voltaram ao ajuste de antes.");
+  });
 
   // ---- leitura da timeline
   const seg = async (t) => (await t).seconds;
@@ -5319,10 +5420,20 @@ async function montarNaSequenciaInterno(opcoes = {}) {
       if (!path) throw new Error("Há uma sequência aninhada ou clipe sem arquivo na A" + (ia + 1) + ". Limpe dentro da sequência original.");
       const a = Math.max(c.ini, A), b = Math.min(c.fim, B), ent = await seg(c.it.getInPoint());
       clipes.push({ path, ini: ent + a - c.ini, fim: ent + b - c.ini, pos: a - A });
+      Object.assign(c, { path, base: c.ini - ent });
+    }
+    // câmera em estéreo pode ocupar duas trilhas (E e D): mesmo arquivo, no mesmo ponto
+    const irmaos = [];
+    for (let i = 0; i < n; i++) for (const c of i === ia ? [] : trilhas[i]) {
+      if (c.desligado || !noTrecho(c)) continue;
+      try {
+        const path = await ppro.ClipProjectItem.cast(await c.it.getProjectItem()).getMediaFilePath(), base = c.ini - await seg(c.it.getInPoint());
+        if (usados.some((u) => u.path === path && Math.abs(u.base - base) < 0.02 && c.ini < u.fim && c.fim > u.ini)) irmaos.push({ ...c, trilha: i });
+      } catch (e) { /* sequência aninhada: não é o mesmo áudio */ }
     }
 
     const pedido = { clipes, dur: B - A, projeto: projeto.path, nome: seq.name };
-    return { ppro, projeto, seq, A, B, n, trilhas, ia, usados, noTrecho, pedido, chave: JSON.stringify([clipes, B - A]) };
+    return { ppro, projeto, seq, A, B, n, trilhas, ia, usados, irmaos, noTrecho, pedido, chave: JSON.stringify([clipes, B - A]) };
   }
 
   // manda o trabalho para o motor e espera terminar; "Parar esta ação" troca o TAREFA_ID
@@ -5388,7 +5499,7 @@ async function montarNaSequenciaInterno(opcoes = {}) {
 
   async function colocar() {
     dizer("Lendo o trecho...");
-    const trecho = await lerTrecho(), { ppro, projeto, seq, A, B, n, trilhas, ia, usados, noTrecho } = trecho;
+    const trecho = await lerTrecho(), { ppro, projeto, seq, A, B, n, trilhas, ia, usados, irmaos, noTrecho } = trecho;
     await chamarMotor("/silencio", {});
     if (previa && previa.chave !== trecho.chave) {
       previa = null; $("laPlayer").style.display = "none";
@@ -5412,15 +5523,20 @@ async function montarNaSequenciaInterno(opcoes = {}) {
     if (!entrou) throw new Error("O áudio ficou pronto e está no projeto, mas não entrou na timeline. Arraste para uma trilha vazia no ponto de entrada." + onde);
 
     // sem isto o original e o limpo tocariam juntos; so desliga clipe que esta inteiro no trecho
-    const inteiros = usados.filter((c) => c.ini >= A - 0.05 && c.fim <= B + 0.05);
+    // arquivo com mais de uma faixa de áudio: a outra pode ser outro microfone, que não está no áudio limpo
+    const outraFaixa = e.faixas > 1 && irmaos.length > 0, alvos = outraFaixa ? usados : usados.concat(irmaos);
+    const nomes = (l) => [...new Set(l)].sort((a, b) => a - b).map((i) => "A" + (i + 1)).join(" e ");
+    const originais = nomes([ia].concat(outraFaixa ? [] : irmaos.map((c) => c.trilha)));
+    const inteiros = alvos.filter((c) => c.ini >= A - 0.05 && c.fim <= B + 0.05);
     let desligou = false;
     try {
       for (const c of inteiros) await executar(projeto, "Limpar áudio: desligar original", () => c.it.createSetDisabledAction(true));
-      desligou = inteiros.length === usados.length;
+      desligou = inteiros.length === alvos.length;
     } catch (err) { /* avisa abaixo */ }
-    dizer("Pronto! Áudio limpo na A" + (livre + 1) + ".\n" + (desligou
-      ? "O original da A" + (ia + 1) + " foi desligado (não apagado)."
-      : "ATENÇÃO: o original da A" + (ia + 1) + " ainda está tocando junto. Corte no in/out e desligue o pedaço.") + onde);
+    mostrar("Pronto! Áudio limpo na A" + (livre + 1) + ".\n" + (desligou
+      ? "Original desligado (não apagado): " + originais + "."
+      : "ATENÇÃO: o original ainda está tocando junto (" + originais + "). Corte no in/out e desligue o pedaço.")
+      + (outraFaixa ? "\nATENÇÃO: a " + nomes(irmaos.map((c) => c.trilha)) + " é outra faixa do mesmo arquivo e continua ligada, porque pode ser outro microfone. Se for repetida, desligue." : ""), false, onde.trim());
   }
 
   const acao = (tarefa) => () => {

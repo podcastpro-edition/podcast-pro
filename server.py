@@ -70,7 +70,7 @@ def parar_tudo():
 
 HOST = "127.0.0.1"
 PORT = 8765
-VERSAO = "2.2.1"
+VERSAO = "2.2.2"
 URL_ATUALIZACAO = "https://raw.githubusercontent.com/podcastpro-edition/podcast-pro/main/"
 
 RE_START = re.compile(r"silence_start:\s*(-?[\d.]+)")
@@ -4599,10 +4599,10 @@ def _limpeza_instalar(pasta, placa):
             motor = os.path.join(pasta, "motor.py")
             with open(motor + ".novo", "wb") as f:
                 f.write(dados)
-            for n, modelo in enumerate(("vocals_mel_band_roformer.ckpt", "denoise_mel_band_roformer_aufr33_sdr_27.9959.ckpt"), 1):
-                i["fase"] = "3 de 4: baixando os modelos (%d de 2, quase 1 GB cada)" % n
-                _limpeza_rodar([py, motor + ".novo", "--separador", "--download_model_only", "-m", modelo,
-                                "--model_file_dir", os.path.join(pasta, "modelos")], pasta, cpu, reg)
+            i["fase"] = "3 de 4: baixando os modelos (cerca de 1 GB)"
+            _limpeza_rodar([py, motor + ".novo", "--baixar"], pasta, cpu, reg)
+            _limpeza_rodar([py, motor + ".novo", "--separador", "--download_model_only", "-m", "denoise_mel_band_roformer_aufr33_sdr_27.9959.ckpt",
+                            "--model_file_dir", os.path.join(pasta, "modelos")], pasta, cpu, reg)
             i["fase"] = "4 de 4: conferindo neste computador"
             saida = _limpeza_rodar([py, motor + ".novo", "--conferir"], pasta, cpu, reg)
             cpu = "APARELHO=placa" not in saida

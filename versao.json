@@ -1,10 +1,10 @@
 {
-  "versao": "2.2.1",
-  "notas": "Limpar audio muito mais rapido em placas de video pequenas, com o mesmo som. Visual novo: menu lateral que voce organiza arrastando, uma cor para cada aba, tela inicial com icones grandes e logo novo. Galeria de legendas so com os modelos criados e 14 modelos novos. Nova aba Limpar audio, com previa do in/out (instala com um botao dentro da aba). Ajuda (?) em cada aba, mensagens mais simples, nomes e cameras guardados. Podcast em 3 passos com a foto de cada camera, e os Mais usados na tela inicial.",
+  "versao": "2.2.2",
+  "notas": "Limpar audio com som mais natural: forca Leve, Padrao ou Forte, seus ajustes salvos com nome, e ao clicar num audio limpo na timeline os controles mostram o que foi usado nele. Desliga as duas trilhas quando o audio da camera ocupa E e D. Caixa de baixo com botao para recolher. Na primeira limpeza ele baixa um modelo novo (222 MB), so uma vez.",
   "arquivos": {
-    "server.py": "3cd4761227d9ffca88510c8336d7522766e65211f2d61f2c19001fdcb60b486d",
-    "painel_index.html": "033919a7ea6c7b66379fab9582352f7e9284b0eb538b42726b8afefac9a5746b",
-    "painel_main.js": "311b823cff3a6163dd0df4528e9bac67c594460c7937f85f6e988723bb7afc88",
+    "server.py": "1f4e709c442726f4bc4f3c637d4d1d4f383d7bfff2ea1515f4f5830c0430370e",
+    "painel_index.html": "381af336b743ddaa7847b8706f02427ef7f191ba619cfcb0b3cfef544e0252e9",
+    "painel_main.js": "047fb4afab2152c989927979fb4be8e137337be368e10925f2dc80aa51e37860",
     "img_Bold.png": "11b25dacea1e3b4b7f59249029620f8249af0d13a1d5d55e41e98ebeac134f98",
     "img_Classic.png": "0727478911993ee3d965a8f79d8c41c32ae054118a160adeac55e9e596c1b753",
     "img_Film.png": "c95c7ccc59a1baf6d3f21112a9ddd1ad0cf3184be6c012e7f8c0a5aa74faea85",
@@ -15,7 +15,7 @@
     "img_Criativo_3.png": "10c1bb41ca1de29d54ac61c914417a03357e804bb5fa0ace62c05f7e5f0eca3d",
     "img_Criativo_4.png": "6120f9ab09df1bb31c93a9fc7351c7cfabd3c2332b5c98cdb39b2fe61e344e29",
     "base_modelos.prproj": "c6d88be9dd58475c12e20aca4cde03139b74e77f1ee1a1f77d04b6b789ead590",
-    "limpa_motor.py": "3e825b148ead4e6078800b94b39791f4f061386a4368b8c585df7c8357ac6d59",
+    "limpa_motor.py": "ba604146716f8b93acd7859ed106af5e5971396a415f8b2a29ac955dcc3fb021",
     "img_ic_Audio.png": "3a2b3f00fb853d8c87834ee53acb239ee94db369c792219b915ae2cc85666f06",
     "img_ic_Audio_on.png": "841acde74ad69954f2f6feb5de1213ebb93859cf5078475164bd2f9745cfac5b",
     "img_ic_Avancado.png": "934428357caff4f8b3158b0334e6611a7eaf2763505e54f617592367bcf87b6f",
@@ -77,6 +77,7 @@
     "img_tit_Podcast.png": "29f6c6d59c16a3cd73e2f70b404eb2964987fddfa3d865adf29cb7a692695c4f",
     "img_tit_Silencios.png": "1b69b8ba7d81964f6baa88534c7bb9bd4b7c35c0f2f20a40db728f30de1976fc",
     "img_tit_Vertical.png": "b1ef2d152aab1c7f74cec6c9b7bd288f0ff31c511b42e7337a00ca379c94b5ae",
-    "img_tit_Virais.png": "1e42c731319d2ab785c8fe5d69f2447fe3f3a74e9bdaecc97d9f0c7b1d4bdffc"
+    "img_tit_Virais.png": "1e42c731319d2ab785c8fe5d69f2447fe3f3a74e9bdaecc97d9f0c7b1d4bdffc",
+    "limpa_mossformer2.zip": "9a3e3f7d18e33a258cba80786f43ca6534c555cdb7269403ffd42b093655624c"
   }
 }

@@ -26,9 +26,17 @@
     #rodape { position: absolute; left: 50px; right: 0; bottom: 0; box-sizing: border-box; padding: 10px 14px; background-color: #1b1e28; border-top: 1px solid #2e3342; }
     #status { white-space: pre-wrap; word-break: break-word; max-height: 150px; overflow-y: auto; font-size: 12px; color: #9aa1b5; }
     #status.erro { color: #ff8a80; }
+    #rodAlca { margin: -10px -14px 6px; padding: 6px 14px; font-size: 12px; color: #9aa1b5; cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    #rodAlca:hover { color: #ffffff; }
     #statusDet { display: none; white-space: pre-wrap; word-break: break-word; max-height: 170px; overflow-y: auto; margin: 6px 0 0; font-size: 12px; color: #9aa1b5; }
     .aba, .pe, .parte { display: none; }
     .aba.visivel, .pe.visivel { display: block; }
+    #rodape.fechado .pe.visivel, #rodape.fechado #rodMsgs, #rodape.fechado #laQual, #rodape.fechado #laBotoes { display: none; }
+    #rodape.fechado #peAudio.visivel { display: block; }
+    #laBotoes { display: flex; flex-direction: row; }
+    #laBotoes .mini, #laBotoes .bt { flex: 1; padding-left: 4px; padding-right: 4px; }
+    #laBotoes .mini { margin-right: 8px; }
+    #laBotoes .bt { flex: 1.4; }
     .parte.on { display: block; }
     h2, label { display: block; margin: 14px 0 5px; font-size: 12px; font-weight: 600; color: #9aa1b5; }
     input[type="text"], select, textarea { width: 100%; box-sizing: border-box; padding: 6px 8px; border-radius: 5px; border: 1px solid #2e3342; background-color: #1b1e28; color: #e7e9f0; font-size: 13px; }
@@ -592,6 +600,11 @@
     <div id="laInstalando" style="display:none"><div id="laFase" class="aviso"></div><div id="laCancelar" class="mini">Cancelar a instalação</div></div>
     <div id="laUso" style="display:none">
       <h2>Trilha da fala</h2><select id="laTrilha"><option value="auto" selected>Automática (primeira com clipe)</option></select>
+      <h2>Força da limpeza</h2><div class="chips" id="laForca"><div class="chip" data-v="leve">Leve</div><div class="chip on" data-v="padrao">Padrão</div><div class="chip" data-v="forte">Forte</div></div>
+      <div class="dica" id="laForcaInfo"></div>
+      <div id="laNovo" class="controle" style="display:none;margin-top:8px"><input type="text" id="laNome" maxlength="24" placeholder="Nome deste ajuste" style="flex:1;width:auto;min-width:0"><div id="laSalvar" class="mini" style="margin:0 0 0 6px;flex-shrink:0">Salvar ajuste</div></div>
+      <div id="laApagar" class="mini" style="display:none"></div>
+      <div id="laVoltar" class="mini" style="display:none">Voltar ao ajuste de antes</div>
       <h2>Mistura</h2><div id="laMistura" class="caixa"></div>
       <h2>Equalizador</h2><div id="laEq" class="caixa"></div>
       <h2>Voz</h2><div id="laVoz" class="caixa"></div>
@@ -650,6 +663,7 @@
   </div>
 
   <div id="rodape">
+    <div id="rodAlca">▾ Recolher</div>
     <div id="carregando" style="display:none"><div id="carregandoTrilho"><div id="carregandoBarra"></div></div><div id="carregandoTexto"></div><div id="btnParar" class="mini" style="display:none">Parar esta ação</div></div>
     <div id="peLegendas" class="pe"><div class="parte" data-grupo="leg" data-parte="criar">
 <div id="btnLegCriar" class="bt">Criar legendas</div>
@@ -673,8 +687,7 @@
         <div class="controle" style="margin-bottom:8px"><div id="laTocar" class="mini" style="margin:0">Tocar</div><sp-slider id="laPos" min="0" max="100" step="1" value="0"></sp-slider><span id="laTempo" style="min-width:36px">0:00</span></div>
         <div class="chips" id="laQual"><div class="chip" data-v="original">Original</div><div class="chip on" data-v="limpo">Limpo</div></div>
       </div>
-      <div id="laPrevia" class="mini">Gerar prévia do trecho marcado</div>
-      <div id="laColocar" class="bt">Colocar na timeline</div>
+      <div id="laBotoes"><div id="laPrevia" class="mini">Gerar prévia</div><div id="laColocar" class="bt">Colocar na timeline</div></div>
     </div></div>
     <div id="peEcad" class="pe"><div class="parte" data-grupo="ecad" data-parte="lista">
 <div id="btnEcad" class="bt">Gerar ECAD</div>
@@ -683,10 +696,12 @@
 <div id="btnEcadPlanilha" class="bt">Exportar planilha</div>
 </div>
 </div>
+    <div id="rodMsgs">
     <div id="status">Pronto.</div>
     <div id="btnTentar" class="mini" style="display:none">Tentar de novo</div>
     <div id="btnDetalhes" class="mini" style="display:none">Ver detalhes</div>
     <div id="statusDet"></div>
+    </div>
   </div>
 
   <script src="main.js"></script>
