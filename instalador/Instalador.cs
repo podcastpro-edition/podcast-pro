@@ -1,6 +1,6 @@
-// PODCAST PRO - instalador v13 (C#, compilado com o csc que já vem no Windows)
-// Mesma tela e mesmas etapas do instalador v12 (Go), agora com a versão 2.x embutida
-// e com a escolha do disco onde instalar (C: por padrão).
+﻿// PODCAST PRO - instalador v14 (C#, compilado com o csc que já vem no Windows)
+// Baixa a versão mais nova do GitHub na hora de instalar e confere cada arquivo;
+// se não der, instala a versão que vai embutida nele.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -9,13 +9,16 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using Microsoft.Win32;
 
 class Instalador
 {
-    const string VERSAO = "2.0.3";
+    static string VERSAO = VersaoDe(Encoding.UTF8.GetString(Recurso("versao.json")));
+    static string URL_NOVA = "https://raw.githubusercontent.com/podcastpro-edition/podcast-pro/main/";
     const string URL_PYTHON = "https://www.python.org/ftp/python/3.12.8/python-3.12.8-embed-amd64.zip";
     const string URL_PIP = "https://bootstrap.pypa.io/get-pip.py";
     static readonly string[] URLS_FFMPEG = {
@@ -52,12 +55,17 @@ class Instalador
         for (int i = 0; i < args.Length; i++)
         {
             if (args[i] == "--desinstalar") return Desinstalar();
-            if (args[i] == "--teste" && i + 1 < args.Length) { TESTE = args[i + 1]; RAIZ = TESTE; }
+            if (args[i] == "--teste" && i + 1 < args.Length) 
+            {
+                TESTE = args[i + 1]; RAIZ = TESTE;
+                URL_NOVA = Environment.GetEnvironmentVariable("PP_ENDERECO") ?? URL_NOVA;
+            }
         }
         TcpListener srv = new TcpListener(IPAddress.Loopback, 0);
         srv.Start();
         int porta = ((IPEndPoint)srv.LocalEndpoint).Port;
-        AbrirJanela("http://127.0.0.1:" + porta + "/");
+        if (TESTE == null) AbrirJanela("http://127.0.0.1:" + porta + "/");
+        else { Directory.CreateDirectory(RAIZ); File.WriteAllText(Path.Combine(RAIZ, "porta.txt"), porta.ToString()); }
         // se a janela for fechada pelo X, a tela para de perguntar o estado: aí o instalador sai sozinho
         Thread vigia = new Thread(delegate () {
             while (true)
@@ -264,7 +272,7 @@ class Instalador
         {
             Directory.CreateDirectory(RAIZ);
             log = new StreamWriter(Path.Combine(RAIZ, "instalacao.log"), true, new UTF8Encoding(false));
-            Log("Instalador v13 (PODCAST PRO " + VERSAO + ") em " + RAIZ);
+            Log("Instalador v14 (PODCAST PRO " + VERSAO + " embutido) em " + RAIZ);
             Action[] etapas = { CopiarPrograma, InstalarPython, BaixarFFmpeg, InstalarPacotes, BaixarModelo, LigarComWindows, InstalarPainel };
             for (atual = 0; atual < 7; atual++)
             {
@@ -317,7 +325,7 @@ class Instalador
     {
         Msg("Parando o programa local, se estiver ligado...", 0.05);
         if (TESTE == null) PararServidor();
-        string[,] arquivos = {
+        Dictionary<string, string> destinos = new Dictionary<string, string> {
             { "server.py", @"service\server.py" },
             { "requirements.txt", @"service\requirements.txt" },
             { "painel_index.html", @"painel\index.html" },
@@ -325,16 +333,23 @@ class Instalador
             { "PODCAST_PRO.ccx", @"PODCAST_PRO.ccx" },
             { "base_modelos.prproj", @"modelos\base_modelos.prproj" },
             { "face_detection_yunet_2023mar.onnx", @"modelos\face_detection_yunet_2023mar.onnx" } };
-        int n = arquivos.GetLength(0);
-        for (int i = 0; i < n; i++)
-        {
-            Msg("Copiando " + arquivos[i, 1] + "...", (double)i / (n + 1));
-            Gravar(Path.Combine(RAIZ, arquivos[i, 1]), Recurso(arquivos[i, 0]));
-        }
+        Dictionary<string, byte[]> pacote = new Dictionary<string, byte[]>();
         foreach (string nome in Assembly.GetExecutingAssembly().GetManifestResourceNames())
+            if (destinos.ContainsKey(nome) || EhImagem(nome)) pacote[nome] = Recurso(nome);
+        foreach (string nome in destinos.Keys)
+            if (!pacote.ContainsKey(nome)) throw new Exception("arquivo interno faltando: " + nome);
+        try
         {
-            if (nome.StartsWith("img_") && nome.EndsWith(".png"))
-                Gravar(Path.Combine(RAIZ, @"painel\img\" + nome.Substring(4)), Recurso(nome));
+            foreach (KeyValuePair<string, byte[]> a in BaixarMaisNova(destinos)) pacote[a.Key] = a.Value;
+        }
+        catch (Exception e) { Log("Sem a versão mais nova (" + e.Message + "): instalo a " + VERSAO + ", que veio no instalador."); }
+        if (cancelado) return;
+        int n = 0;
+        foreach (KeyValuePair<string, byte[]> a in pacote)
+        {
+            string dest = EhImagem(a.Key) ? @"painel\img\" + a.Key.Substring(4) : destinos[a.Key];
+            Msg("Copiando " + dest + "...", 0.8 + 0.2 * n++ / pacote.Count);
+            Gravar(Path.Combine(RAIZ, dest), a.Value);
         }
         foreach (string pasta in new string[] { "cache", "backup", "mogrts", "estilos", @"cache\criativos", @"cache\overlays" })
             Directory.CreateDirectory(Path.Combine(RAIZ, pasta));
@@ -342,6 +357,47 @@ class Instalador
                      "start \"\" /B \"" + RAIZ + "\\python\\pythonw.exe\" \"" + RAIZ + "\\service\\server.py\"\r\n";
         Gravar(Path.Combine(RAIZ, "REINICIAR_SERVIDOR.bat"), Encoding.Default.GetBytes(bat));
         Msg("Programa copiado.", 1);
+    }
+
+    static bool EhImagem(string nome) { return Regex.IsMatch(nome, @"^img_[A-Za-z0-9_-]+\.png$"); }
+
+    static string VersaoDe(string json) { return Regex.Match(json, "\"versao\"\\s*:\\s*\"([0-9.]+)\"").Groups[1].Value; }
+
+    // devolve os arquivos da versão publicada (vazio se a embutida já é a mais nova); só vale se todos conferirem
+    static Dictionary<string, byte[]> BaixarMaisNova(Dictionary<string, string> destinos)
+    {
+        Msg("Procurando a versão mais nova...", 0.1);
+        Dictionary<string, byte[]> novos = new Dictionary<string, byte[]>();
+        string json = Encoding.UTF8.GetString(Pegar("versao.json"));
+        string nova = VersaoDe(json);
+        if (new Version(nova) <= new Version(VERSAO)) { Log("A versão embutida (" + VERSAO + ") já é a mais nova."); return novos; }
+        MatchCollection lista = Regex.Matches(json, "\"([^\"]+)\"\\s*:\\s*\"([0-9a-fA-F]{64})\"");
+        for (int i = 0; i < lista.Count && !cancelado; i++)
+        {
+            string nome = lista[i].Groups[1].Value;
+            if (!destinos.ContainsKey(nome) && !EhImagem(nome)) continue;
+            Msg("Baixando a versão " + nova + "...", 0.1 + 0.7 * i / lista.Count);
+            byte[] dados = Pegar(nome);
+            using (SHA256 h = SHA256.Create())
+                if (BitConverter.ToString(h.ComputeHash(dados)).Replace("-", "").ToLower() != lista[i].Groups[2].Value.ToLower())
+                    throw new Exception("o arquivo " + nome + " não conferiu");
+            novos[nome] = dados;
+        }
+        if (!novos.ContainsKey("server.py") || !novos.ContainsKey("painel_index.html") || !novos.ContainsKey("painel_main.js"))
+            throw new Exception("pacote incompleto");
+        Log("Versão " + nova + " baixada: " + novos.Count + " arquivos conferidos.");
+        VERSAO = nova;
+        return novos;
+    }
+
+    static byte[] Pegar(string nome)
+    {
+        HttpWebRequest rq = (HttpWebRequest)WebRequest.Create(URL_NOVA + nome + "?t=" + DateTime.Now.Ticks);
+        rq.UserAgent = "PODCAST-PRO-instalador";
+        rq.Timeout = 20000; rq.ReadWriteTimeout = 20000;
+        using (HttpWebResponse rs = (HttpWebResponse)rq.GetResponse())
+        using (Stream s = rs.GetResponseStream())
+        using (MemoryStream m = new MemoryStream()) { s.CopyTo(m); return m.ToArray(); }
     }
 
     static void PararServidor()

@@ -1,0 +1,5 @@
+faster-whisper
+numpy
+opencv-python-headless<5
+fastembed
+pillow
