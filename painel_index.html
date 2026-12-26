@@ -201,12 +201,32 @@
     .cima input { flex: 1; width: 0; min-width: 0; }
     .baixo { flex-wrap: wrap; }
     .papel { flex: 1; min-width: 62px; font-size: 11px; color: #9aa1b5; }
-    .baixo select { width: 72px; flex-shrink: 0; }
+    .baixo select { width: 116px; flex-shrink: 0; }
+    .foto.cara { width: 50px; }
+    #rostos { display: flex; flex-direction: row; flex-wrap: wrap; margin: 10px 0 0; }
+    .rosto { position: relative; width: 66px; margin: 0 9px 10px 0; cursor: pointer; }
+    .rosto img { width: 66px; height: 66px; border-radius: 12px; border: 2px solid #2e3342; object-fit: cover; }
+    .rosto:hover img { border-color: #9aa1b5; }
+    .rosto.sel img { border-color: #ff6a2b; }
+    .rcam { text-align: center; font-size: 11px; color: #9aa1b5; }
+    .rx { position: absolute; right: -6px; top: -6px; width: 22px; height: 22px; border-radius: 11px; background-color: #2e3342; color: #e7e9f0; text-align: center; line-height: 20px; font-size: 15px; }
+    .rx:hover { background-color: #b3402f; }
+    #rostoMenu { margin: 0 0 10px; padding: 10px; border: 1px solid #ff6a2b; border-radius: 8px; background-color: #2c1f1c; }
+    #rostoFora { margin: 8px 0 0; padding: 8px 4px; border: 1px solid #2e3342; border-radius: 6px; color: #ff8a80; text-align: center; font-size: 12px; cursor: pointer; }
+    #rostoFora:hover { background-color: #46291f; }
+    .zona { margin: 0 0 8px; padding: 9px 10px; border: 1px solid #2e3342; border-radius: 8px; }
+    .zona.alvo { border-color: #ff6a2b; background-color: #2c1f1c; }
+    .zona .gente { margin: 8px 0 0; }
+    .ztopo { display: flex; flex-direction: row; align-items: center; justify-content: space-between; }
+    #zonaFora { margin: 12px 0 0; }
+    #zonaFora .foto { opacity: .55; }
+    .usar { padding: 6px 4px; font-size: 12px; font-weight: 600; color: #ff6a2b; cursor: pointer; }
     .gtit { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
     #Podcast .bt { margin: 12px 0 0; background-color: #ff6a2b; }
     #Podcast .grande { padding: 15px 12px; font-size: 16px; }
     #Podcast .mais { margin: 0 8px 0 0; padding: 8px 4px; border-radius: 6px; border: 1px solid #ff6a2b; background-color: #2c1f1c; text-align: center; font-size: 12px; }
     #Podcast .mais:last-child { margin-right: 0; }
+    #Podcast .ztopo .mais { width: 30px; padding: 3px 0; font-size: 15px; }
     #Podcast .mais:hover { background-color: #46291f; }
     .chip.rit { display: flex; flex-direction: row; align-items: center; margin: 0 0 7px; padding: 7px 10px; border-radius: 8px; }
     .rtexto { width: 112px; margin-right: 8px; flex-shrink: 0; }
@@ -350,9 +370,12 @@
     <div id="btnMudarCortes">Mudar os cortes</div></div>
     <div id="passos">
     <div id="passo1" class="passo_"><div id="passoT1" class="ptopo"><div id="passoN1" class="pnum">1</div><div class="ptit">Quem aparece?<div id="passoR1" class="pres"></div></div><div id="passoM1" class="pmudar">Mudar</div></div>
-    <div id="passoC1" class="pcorpo"><div id="listaApres"></div><div id="listaPart"></div>
-    <div class="linha"><div id="btnMaisApres" class="mais">+ Apresentador</div><div id="btnMaisPart" class="mais">+ Participante</div></div>
-    <div class="gente geral"><img id="fotoGeral" class="foto" style="display:none" /><div class="lado"><div class="gtit">Câmera que mostra todos</div><div class="baixo"><div class="papel">Geral</div><select id="pGeral"><option value="V1" selected>V1</option><option value="V2">V2</option><option value="V3">V3</option></select></div></div></div>
+    <div id="passoC1" class="pcorpo"><div class="gtit">Pessoas que encontrei</div><div id="rostosDica" class="dica"></div><div id="rostos"></div>
+    <div id="rostoMenu" style="display:none"><div class="gtit">Quem é esta pessoa?</div><div class="linha"><div id="rostoAp" class="mais">Apresentador</div><div id="rostoPt" class="mais">Participante</div></div><div id="rostoFora">Não é do podcast</div></div>
+    <div id="zonaAp" class="zona"><div class="ztopo"><div class="gtit">Apresentadores</div><div id="btnMaisApres" class="mais" title="Adicionar à mão">+</div></div><div id="listaApres"></div><div id="vazioAp" class="dica">Solte aqui quem apresenta</div></div>
+    <div id="zonaPt" class="zona"><div class="ztopo"><div class="gtit">Participantes</div><div id="btnMaisPart" class="mais" title="Adicionar à mão">+</div></div><div id="listaPart"></div><div id="vazioPt" class="dica">Solte aqui quem participa</div></div>
+    <div class="gente geral"><img id="fotoGeral" class="foto" style="display:none" /><div class="lado"><div class="gtit">Câmera que mostra todos</div><div class="baixo"><div id="geralInfo" class="papel">Geral</div><select id="pGeral"><option value="V1" selected>V1</option><option value="V2">V2</option><option value="V3">V3</option><option value="V4">V4</option></select></div></div></div>
+    <div id="zonaFora" class="zona" style="display:none"><div class="gtit">Fora do podcast</div><div id="listaFora"></div></div>
     <div id="btnPasso1" class="bt">Pronto, próximo</div></div></div>
     <div id="passo2" class="passo_"><div id="passoT2" class="ptopo"><div id="passoN2" class="pnum">2</div><div class="ptit">Cortes calmos ou rápidos?<div id="passoR2" class="pres"></div></div><div id="passoM2" class="pmudar">Mudar</div></div>
     <div id="passoC2" class="pcorpo"><div data-para="pRitmo"><div class="chip rit" data-v="calmo"><div class="rtexto"><div class="rnome">Calmo</div><div class="rdica">Troca pouco</div></div><div class="risc"><div class="r0"></div><div class="r1"></div></div></div><div class="chip rit" data-v="natural"><div class="rtexto"><div class="rnome">Natural</div><div class="rdica">Troca quando muda quem fala</div></div><div class="risc"><div class="r0"></div><div class="r1"></div><div class="r0"></div><div class="r1"></div></div></div><div class="chip rit" data-v="ritmado"><div class="rtexto"><div class="rnome">Ritmado</div><div class="rdica">Troca mais</div></div><div class="risc"><div class="r0"></div><div class="r1"></div><div class="r0"></div><div class="r1"></div><div class="r0"></div><div class="r1"></div></div></div><div class="chip rit" data-v="energetico"><div class="rtexto"><div class="rnome">Energético</div><div class="rdica">Troca bastante</div></div><div class="risc"><div class="r0"></div><div class="r1"></div><div class="r0"></div><div class="r1"></div><div class="r0"></div><div class="r1"></div><div class="r0"></div><div class="r1"></div><div class="r0"></div></div></div><div class="chip rit" data-v="hiperativo"><div class="rtexto"><div class="rnome">Hiperativo</div><div class="rdica">Troca o tempo todo</div></div><div class="risc"><div class="r0"></div><div class="r1"></div><div class="r0"></div><div class="r1"></div><div class="r0"></div><div class="r1"></div><div class="r0"></div><div class="r1"></div><div class="r0"></div><div class="r1"></div><div class="r0"></div><div class="r1"></div><div class="r0"></div><div class="r1"></div></div></div></div><select style="display:none" id="pRitmo">

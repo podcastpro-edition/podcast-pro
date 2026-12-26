@@ -70,7 +70,7 @@ def parar_tudo():
 
 HOST = "127.0.0.1"
 PORT = 8765
-VERSAO = "2.2.2"
+VERSAO = "2.3.0"
 URL_ATUALIZACAO = "https://raw.githubusercontent.com/podcastpro-edition/podcast-pro/main/"
 
 RE_START = re.compile(r"silence_start:\s*(-?[\d.]+)")
@@ -1349,48 +1349,137 @@ _TRAVA_HW = threading.Lock()
 _TRAVA_MODELO = threading.Lock()
 
 
-def foto_camera(caminho, t):
-    """Foto pequena de um instante do video, para reconhecer a camera no painel. Devolve o nome da imagem, ou "" se nao der."""
-    import hashlib, time
-    if not os.path.isfile(caminho):
-        return ""
-    st = os.stat(caminho)
-    # arquivo que esta so na nuvem (OneDrive): ler um quadro mandaria baixar o video inteiro
-    if getattr(st, "st_file_attributes", 0) & 0x441000:
-        return ""
+MODELO_QUEM = "face_recognition_sface_2021dec.onnx"  # diz se dois rostos são da mesma pessoa (OpenCV Zoo, Apache 2.0)
+SHA_MODELO_QUEM = "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79"
+URL_MODELO_QUEM = "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_recognition_sface/"
+_PESSOAS_VISTAS = {}
+
+
+def _quadro(caminho, t):
+    """Um quadro de 960 px, com o contraste corrigido (o material em log sai lavado). None se não der."""
+    import cv2
+    import numpy as np
+    try:
+        # arquivo que esta so na nuvem (OneDrive): ler um quadro mandaria baixar o video inteiro
+        if getattr(os.stat(caminho), "st_file_attributes", 0) & 0x441000:
+            return None
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-ss", "%.2f" % max(0.0, t), "-skip_frame", "nokey", "-i", caminho,
+                            "-an", "-frames:v", "1", "-vf", "scale=960:-2,normalize=smoothing=0:independence=0,eq=saturation=1.3",
+                            "-f", "image2pipe", "-c:v", "bmp", "-"], capture_output=True, timeout=20)
+        return cv2.imdecode(np.frombuffer(r.stdout, np.uint8), cv2.IMREAD_COLOR) if r.stdout else None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def _guardar_foto(img, chave):
+    """Grava a foto pequena do painel; o nome é sempre o mesmo para a mesma imagem."""
+    import cv2
+    import hashlib
+    nome = "cam_" + hashlib.sha1(chave.encode("utf-8")).hexdigest()[:16] + ".jpg"
+    with open(os.path.join(_RAIZ, "painel", "img", nome), "wb") as f:
+        f.write(cv2.imencode(".jpg", img)[1].tobytes())
+    return nome
+
+
+def juntar_rostos(rostos, limite=0.42):
+    """Agrupa por pessoa. Cada rosto: {"v": assinatura de tamanho 1, "alt": altura, "quadro": de qual quadro veio}.
+    Dois rostos do mesmo quadro nunca são a mesma pessoa."""
+    import numpy as np
+    grupos = []
+    for r in sorted(rostos, key=lambda r: -r["alt"]):  # os maiores primeiro: são os mais nítidos
+        notas = []
+        for g in grupos:
+            if all(x["quadro"] != r["quadro"] for x in g):
+                m = np.sum([x["v"] for x in g], axis=0)
+                notas.append((float(m @ r["v"]) / (float(np.linalg.norm(m)) + 1e-9), g))
+        nota, grupo = max(notas, key=lambda n: n[0], default=(0, None))
+        if nota >= limite:
+            grupo.append(r)
+        else:
+            grupos.append([r])
+    return grupos
+
+
+def pessoas_das_cameras(cameras):
+    """cameras = {"V1": [[arquivo, segundo], ...]}. Devolve a foto de cada câmera, quantas pessoas aparecem juntas nela
+    e as pessoas achadas, com o tamanho do rosto em cada câmera. Rosto visto uma vez só é descartado (figurante, imagem de VT)."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    import cv2
+    import numpy as np
+    chave = json.dumps(cameras, sort_keys=True)
     pasta = os.path.join(_RAIZ, "painel", "img")
-    nome = "cam_" + hashlib.sha1(("%s|%d|%d|%.1f" % (caminho, st.st_size, st.st_mtime, t)).encode("utf-8")).hexdigest()[:16] + ".jpg"
-    destino = os.path.join(pasta, nome)
-    if os.path.isfile(destino):
-        return nome
+    pronto = _PESSOAS_VISTAS.get(chave)
+    if pronto and all(os.path.isfile(os.path.join(pasta, f["foto"])) for f in list(pronto["cameras"].values()) + pronto["pessoas"] if f["foto"]):
+        return pronto
     for velha in os.listdir(pasta):  # as fotos antigas nao se acumulam
         if re.fullmatch(r"cam_[0-9a-f]{16}\.jpg", velha) and time.time() - os.path.getmtime(os.path.join(pasta, velha)) > 7 * 86400:
             try:
                 os.remove(os.path.join(pasta, velha))
             except OSError:
                 pass
-    try:  # normalize e eq: o material em log sai lavado
-        subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-ss", "%.2f" % max(0.0, t), "-skip_frame", "nokey", "-i", caminho,
-                        "-an", "-frames:v", "1", "-vf", "scale=320:-2,normalize=smoothing=0:independence=0,eq=saturation=1.3", destino],
-                       capture_output=True, timeout=12)
-    except subprocess.TimeoutExpired:
-        if os.path.isfile(destino):
-            os.remove(destino)
-    return nome if os.path.isfile(destino) else ""
+    m_rosto = _modelo_rosto()
+    m_quem = _modelo(MODELO_QUEM, SHA_MODELO_QUEM, URL_MODELO_QUEM)
+    reconhece = bool(m_rosto and m_quem)
+    pedidos = [(cam, i, str(p[0]), float(p[1])) for cam, pontos in cameras.items() for i, p in enumerate(pontos[:5])]
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        quadros = list(ex.map(lambda p: _quadro(p[2], p[3]), pedidos))
+    rec = cv2.FaceRecognizerSF.create(m_quem, "") if reconhece else None
+    rostos, saida = [], {cam: {"foto": "", "lidas": 0, "juntas": 0} for cam in cameras}
+    for (cam, i, caminho, t), img in zip(pedidos, quadros):
+        if img is None:
+            continue
+        saida[cam]["lidas"] += 1
+        h, w = img.shape[:2]
+        origem = "%s|%.2f" % (caminho, t)
+        if i == len(cameras[cam][:5]) // 2 or not saida[cam]["foto"]:
+            saida[cam]["foto"] = _guardar_foto(cv2.resize(img, (320, max(2, round(320 * h / w)))), origem)
+        if not reconhece:
+            continue
+        achados = cv2.FaceDetectorYN.create(m_rosto, "", (w, h), 0.75, 0.3, 20).detect(img)[1]
+        for f in achados if achados is not None else []:
+            if f[3] < h * 0.06:  # gente ao fundo
+                continue
+            v = rec.feature(rec.alignCrop(img, f))[0]
+            meio_x, meio_y, lado = f[0] + f[2] / 2, f[1] + f[3] * 0.48, f[3] * 0.95
+            x, y = int(max(0, meio_x - lado)), int(max(0, meio_y - lado))
+            rostos.append({"v": v / (np.linalg.norm(v) + 1e-9), "alt": float(f[3] / h), "quadro": (cam, i), "cam": cam,
+                           "img": img[y:int(meio_y + lado), x:int(meio_x + lado)].copy(), "origem": "%s|%d" % (origem, x)})
+    pessoas, por_quadro = [], {}
+    for g in juntar_rostos(rostos):
+        cams = {}
+        for cam in cameras:
+            dela = [r for r in g if r["cam"] == cam]
+            if len(dela) >= (2 if saida[cam]["lidas"] > 2 else 1):
+                cams[cam] = round(float(np.median([r["alt"] for r in dela])), 3)
+                for r in dela:
+                    por_quadro[r["quadro"]] = por_quadro.get(r["quadro"], 0) + 1
+        if cams:
+            melhor = max((r for r in g if r["cam"] in cams), key=lambda r: r["alt"])
+            pessoas.append({"foto": _guardar_foto(cv2.resize(melhor["img"], (160, 160)), melhor["origem"]), "cams": cams})
+    for cam in cameras:  # "juntas" = quantas pessoas aparecem ao mesmo tempo em pelo menos metade dos momentos
+        n = sorted((por_quadro.get((cam, i), 0) for c, i, _, _ in pedidos if c == cam), reverse=True)[:max(1, saida[cam]["lidas"])]
+        saida[cam]["juntas"] = n[len(n) // 2] if n else 0
+    pessoas.sort(key=lambda p: min(p["cams"], key=lambda c: -p["cams"][c]))
+    res = {"cameras": saida, "pessoas": pessoas, "reconhece": reconhece}
+    if reconhece:
+        _PESSOAS_VISTAS.clear()
+        _PESSOAS_VISTAS[chave] = res
+    return res
 
 
-def _modelo_rosto():
-    """Caminho do detector de rostos com pontos do rosto (YuNet). Baixa uma vez do endereço das
-    atualizações e confere a integridade. None se não der (aí o olhar usa o detector antigo)."""
+def _modelo(nome, sha, url=None):
+    """Caminho de um modelo pequeno. Baixa uma vez (do endereço das atualizações, se não vier outro) e confere
+    a integridade. None se não der (quem chama segue sem ele)."""
     import hashlib
-    caminho = os.path.join(_RAIZ, "modelos", MODELO_ROSTO)
+    caminho = os.path.join(_RAIZ, "modelos", nome)
     with _TRAVA_MODELO:
         if os.path.isfile(caminho):
             return caminho
         try:
-            dados = _baixar(MODELO_ROSTO)
-            if hashlib.sha256(dados).hexdigest() != SHA_MODELO_ROSTO:
-                print("[podcast-pro] olhar: detector de rostos veio corrompido")
+            dados = _baixar(nome, url)
+            if hashlib.sha256(dados).hexdigest() != sha:
+                print("[podcast-pro] o modelo veio corrompido:", nome)
                 return None
             os.makedirs(os.path.dirname(caminho), exist_ok=True)
             with open(caminho + ".novo", "wb") as f:
@@ -1398,8 +1487,13 @@ def _modelo_rosto():
             os.replace(caminho + ".novo", caminho)
             return caminho
         except Exception as e:
-            print("[podcast-pro] olhar: não consegui baixar o detector de rostos:", e)
+            print("[podcast-pro] não consegui baixar o modelo", nome, e)
             return None
+
+
+def _modelo_rosto():
+    """Detector de rostos com pontos do rosto (YuNet). Sem ele, o olhar usa o detector antigo."""
+    return _modelo(MODELO_ROSTO, SHA_MODELO_ROSTO)
 
 
 def _hwaccel_video(caminho):
@@ -4758,8 +4852,8 @@ class Handler(BaseHTTPRequestHandler):
                     f.write(corpo.get("texto", ""))
                 os.startfile(destino)
                 return self._responder({"ok": True, "caminho": destino})
-            if self.path == "/foto_camera":
-                return self._responder({"foto": foto_camera(corpo.get("path") or "", float(corpo.get("t") or 0))})
+            if self.path == "/pessoas_cameras":
+                return self._responder(pessoas_das_cameras(corpo.get("cameras") or {}))
             if self.path == "/ecad/planilha":
                 try:
                     res = planilha_ecad((corpo.get("caminho") or "").strip(), (corpo.get("programa") or "").strip(),
@@ -5073,9 +5167,9 @@ def _versao_tupla(v):
         return (0,)
 
 
-def _baixar(nome):
+def _baixar(nome, url=None):
     import urllib.request, time
-    req = urllib.request.Request(URL_ATUALIZACAO + nome + "?t=" + str(int(time.time())), headers={"User-Agent": "podcast-pro"})
+    req = urllib.request.Request((url or URL_ATUALIZACAO) + nome + "?t=" + str(int(time.time())), headers={"User-Agent": "podcast-pro"})
     with urllib.request.urlopen(req, timeout=30) as r:
         return r.read()
 

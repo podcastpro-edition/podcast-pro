@@ -601,7 +601,8 @@ function nomePadrao(grupo) {
   return grupo === "ap" ? "Apresentador" : "Participante";
 }
 
-function criarLinha(grupo, nome, cam, aud) {
+// marca: qual rosto é (nome da foto); "1" = posta à mão; "" = linha que o plugin criou sozinho
+function criarLinha(grupo, nome, cam, aud, marca = "1") {
   const lista = $(grupo === "ap" ? "listaApres" : "listaPart");
   if (!lista || LINHAS[grupo].length >= LIMITE[grupo]) return null;
   const linha = document.createElement("div");
@@ -613,7 +614,7 @@ function criarLinha(grupo, nome, cam, aud) {
   campo.addEventListener("focus", () => { try { campo.select(); } catch (e) { /* segue */ } });
   const sc = document.createElement("select");
   for (const v of ["V1", "V2", "V3", "V4"]) { const o = document.createElement("option"); o.value = v; o.textContent = v; sc.appendChild(o); }
-  { const o = document.createElement("option"); o.value = "G"; o.textContent = "Sem imagem"; sc.appendChild(o); }
+  { const o = document.createElement("option"); o.value = "G"; o.textContent = "Só na geral"; sc.appendChild(o); }
   const sa = document.createElement("select");
   { const o = document.createElement("option"); o.value = "-2"; o.textContent = "Automático"; sa.appendChild(o); }
   { const o = document.createElement("option"); o.value = "-1"; o.textContent = "Voz única"; sa.appendChild(o); }
@@ -621,48 +622,161 @@ function criarLinha(grupo, nome, cam, aud) {
   const usadas = LINHAS.ap.concat(LINHAS.pt).map((l) => parseInt(l.aud.value, 10)).filter((n) => n >= 0);
   sc.value = cam || (grupo === "ap" ? "V2" : "V3");
   sa.value = String(aud !== undefined ? aud : -2);
-  const obj = { grupo, linha, nome: campo, cam: sc, aud: sa };
+  const obj = { grupo, linha, nome: campo, cam: sc, aud: sa, marca, rosto: null };
   campo.addEventListener("input", guardarPessoas); sc.addEventListener("change", guardarPessoas);
   const novo = (pai, classe, texto) => { const d = document.createElement("div"); d.className = classe; if (texto) d.textContent = texto; pai.appendChild(d); return d; };
   obj.foto = document.createElement("img"); obj.foto.className = "foto"; obj.foto.style.display = "none"; linha.appendChild(obj.foto);
   const lado = novo(linha, "lado"), cima = novo(lado, "cima"), baixo = novo(lado, "baixo");
   cima.appendChild(campo);
-  novo(baixo, "papel", grupo === "ap" ? "Apresentador" : "Participante"); baixo.appendChild(sc);
+  obj.papel = novo(baixo, "papel", "Câmera"); baixo.appendChild(sc);
   const mic = novo($("listaMic"), "op"), micNome = document.createElement("span");
   const nomearMic = () => { micNome.textContent = "Microfone: " + (campo.value.trim() || "sem nome"); };
   nomearMic(); campo.addEventListener("input", nomearMic);
   mic.appendChild(micNome); mic.appendChild(sa);
-  sc.addEventListener("change", pintarFotos);
+  sc.addEventListener("change", pintarPessoas);
   const x = document.createElement("div");
   x.className = "tirar"; x.textContent = "×";
-  if (grupo === "ap" && LINHAS[grupo].length === 0) { // o primeiro apresentador fica fixo: só um espaço para alinhar
-    x.style.opacity = "0";
-    cima.appendChild(x);
-  } else { // as outras podem ser removidas (inclusive todos os participantes: só o apresentador)
-    x.addEventListener("click", () => {
-      lista.removeChild(linha);
-      $("listaMic").removeChild(mic);
-      LINHAS[grupo] = LINHAS[grupo].filter((l) => l !== obj);
-      LISTA_CONFIRMADA = true; // tirei de propósito: não perguntar de novo sobre pessoas "que faltam"
-      guardarPessoas();
-    });
-    cima.appendChild(x);
-  }
+  x.addEventListener("click", () => {
+    tirarLinha(obj);
+    LISTA_CONFIRMADA = true; // tirei de propósito: não perguntar de novo sobre pessoas "que faltam"
+    guardarPessoas();
+    pintarPessoas(); // o rosto volta para cima
+  });
+  cima.appendChild(x);
+  obj.mic = mic;
   lista.appendChild(linha);
   LINHAS[grupo].push(obj);
-  pintarFotos();
+  pintarPessoas();
   return obj;
 }
 
+function tirarLinha(obj) {
+  obj.linha.parentNode.removeChild(obj.linha);
+  $("listaMic").removeChild(obj.mic);
+  LINHAS[obj.grupo] = LINHAS[obj.grupo].filter((l) => l !== obj);
+}
+
+// ---- pessoas que o serviço achou nas câmeras: ficam em cima até ganharem um lugar (arrastando ou clicando)
 let FOTOS = {}; // {V1: endereço da foto}: só as câmeras de que deu para tirar foto
-function pintarFotos() {
-  const por = (im, cam) => { im.style.display = FOTOS[cam] ? "block" : "none"; if (FOTOS[cam]) im.src = FOTOS[cam]; };
-  for (const l of LINHAS.ap.concat(LINHAS.pt)) por(l.foto, l.cam.value);
-  por($("fotoGeral"), $("pGeral").value);
+let CAMERAS = {}; // {V1: {lidas, juntas}}: quantos momentos deu para ver e quantas pessoas aparecem juntas
+let ROSTOS = []; // {nome, foto, cams: {V2: tamanho do rosto}, fora, vazia}; "vazia" = câmera em que não achei ninguém
+let ESCOLHIDO = null; // rosto clicado, com a pergunta "Quem é esta pessoa?" aberta
+let PROCURA = ""; // "" (nada a dizer), "procurando" ou "feita"
+const todasLinhas = () => LINHAS.ap.concat(LINHAS.pt);
+// a câmera em que a pessoa aparece maior, sem contar a que mostra todos
+function cameraDe(r) {
+  const g = $("pGeral").value, aberta = CAMERAS[g] && CAMERAS[g].juntas > 1;
+  return Object.keys(r.cams).filter((c) => !(aberta && c === g)).sort((a, b) => r.cams[b] - r.cams[a])[0] || "G";
+}
+function darLugar(r, grupo) {
+  LISTA_CONFIRMADA = false;
+  ESCOLHIDO = null;
+  const l = criarLinha(grupo, undefined, cameraDe(r), undefined, r.nome);
+  if (!l) mostrar("Já há " + LIMITE[grupo] + " pessoas aqui. Tire uma para pôr outra.", true);
+  else { l.rosto = r; r.fora = false; guardarPessoas(); }
+  pintarPessoas();
+}
+function deixarFora(r) { r.fora = true; ESCOLHIDO = null; pintarPessoas(); }
+
+// arrastar o rosto até a caixa; sem sair do lugar, vale como clique
+function puxarRosto(el, r) {
+  const zonas = { zonaAp: () => darLugar(r, "ap"), zonaPt: () => darLugar(r, "pt"), zonaFora: () => deixarFora(r) };
+  el.addEventListener("mousedown", (ev) => {
+    ev.preventDefault();
+    const x0 = ev.clientX, y0 = ev.clientY;
+    let andou = false, alvo = "";
+    const mover = (e) => {
+      const dx = e.clientX - x0, dy = e.clientY - y0;
+      if (!andou && Math.hypot(dx, dy) < 6) return; // tremida da mão não é arrastar
+      andou = true;
+      el.style.left = dx + "px"; el.style.top = dy + "px"; el.style.zIndex = "5";
+      alvo = Object.keys(zonas).find((z) => { const q = $(z).getBoundingClientRect(); return e.clientX >= q.left && e.clientX <= q.right && e.clientY >= q.top && e.clientY <= q.bottom; }) || "";
+      for (const z of Object.keys(zonas)) $(z).className = z === alvo ? "zona alvo" : "zona";
+    };
+    const soltar = () => {
+      document.removeEventListener("mousemove", mover); document.removeEventListener("mouseup", soltar);
+      for (const z of Object.keys(zonas)) $(z).className = "zona";
+      if (!andou) { ESCOLHIDO = ESCOLHIDO === r ? null : r; pintarPessoas(); } else if (alvo) zonas[alvo](); else pintarPessoas();
+    };
+    document.addEventListener("mousemove", mover); document.addEventListener("mouseup", soltar);
+  });
+}
+
+function pintarPessoas() {
+  const novo = (pai, classe, texto) => { const d = document.createElement("div"); d.className = classe; if (texto) d.textContent = texto; pai.appendChild(d); return d; };
+  const imagem = (pai, classe, foto) => { const im = document.createElement("img"); im.className = classe; im.draggable = false; if (foto) im.src = foto; else im.style.display = "none"; pai.appendChild(im); };
+  const linhas = todasLinhas(), geral = $("pGeral").value;
+  for (const l of linhas) {
+    const foto = l.rosto ? l.rosto.foto : FOTOS[l.cam.value], cam = CAMERAS[l.cam.value];
+    l.foto.className = l.rosto && !l.rosto.vazia ? "foto cara" : "foto";
+    l.foto.style.display = foto ? "block" : "none";
+    if (foto) l.foto.src = foto;
+    const ninguem = PROCURA === "feita" && !(l.rosto && !l.rosto.vazia) && cam && cam.lidas && !ROSTOS.some((r) => !r.vazia && r.cams[l.cam.value]);
+    l.papel.textContent = ninguem ? "Ninguém aparece na " + l.cam.value : "Câmera";
+  }
+  $("fotoGeral").style.display = FOTOS[geral] ? "block" : "none";
+  if (FOTOS[geral]) $("fotoGeral").src = FOTOS[geral];
+  const juntas = CAMERAS[geral] ? CAMERAS[geral].juntas : 0;
+  $("geralInfo").textContent = juntas > 1 ? "Achei " + juntas + " pessoas juntas" : "Geral";
+
+  const livres = ROSTOS.filter((r) => !r.fora && !linhas.some((l) => l.rosto === r));
+  if (!livres.includes(ESCOLHIDO)) ESCOLHIDO = null;
+  const gente = ROSTOS.some((r) => !r.vazia);
+  $("rostosDica").textContent = PROCURA === "procurando" ? "Procurando as pessoas nas câmeras..."
+    : livres.length ? "Arraste cada rosto para o lugar certo, ou clique nele."
+    : gente ? "✓ Todos já têm lugar."
+    : PROCURA === "feita" ? "Não achei ninguém. Use os botões + abaixo." : "Abra a sequência do podcast e eu procuro as pessoas.";
+  $("rostos").innerHTML = "";
+  for (const r of livres) {
+    const d = novo($("rostos"), r === ESCOLHIDO ? "rosto sel" : "rosto");
+    imagem(d, "", r.foto);
+    const c = cameraDe(r);
+    novo(d, "rcam", c === "G" ? "Só na geral" : c);
+    const x = novo(d, "rx", "×");
+    x.addEventListener("mousedown", (e) => e.stopPropagation());
+    x.addEventListener("click", () => deixarFora(r));
+    puxarRosto(d, r);
+  }
+  $("rostoMenu").style.display = ESCOLHIDO ? "block" : "none";
+  $("vazioAp").style.display = LINHAS.ap.length ? "none" : "block";
+  $("vazioPt").style.display = LINHAS.pt.length ? "none" : "block";
+  const fora = ROSTOS.filter((r) => r.fora && !linhas.some((l) => l.rosto === r) && !(r.vazia && r.cams[geral] !== undefined));
+  $("zonaFora").style.display = fora.length || livres.length ? "block" : "none";
+  $("listaFora").innerHTML = "";
+  for (const r of fora) {
+    const d = novo($("listaFora"), "gente");
+    imagem(d, r.vazia ? "foto" : "foto cara", r.foto);
+    novo(d, "lado papel", r.vazia ? r.nome + ": ninguém aparece" : "Você tirou");
+    novo(d, "usar", "Usar").addEventListener("click", () => { r.fora = false; ESCOLHIDO = r; pintarPessoas(); });
+  }
+}
+
+// chegou o resultado do serviço: escolhe a câmera geral e devolve cada linha guardada ao seu rosto
+function receberPessoas(d, seq) {
+  const antes = ROSTOS, eraFora = (nome, padrao) => { const a = antes.find((r) => r.nome === nome); return a ? a.fora : padrao; };
+  CAMERAS = d.cameras; FOTOS = {}; PROCURA = d.reconhece ? "feita" : "";
+  for (const c of Object.keys(CAMERAS)) if (CAMERAS[c].foto) FOTOS[c] = SERVICO + "/painel/img/" + CAMERAS[c].foto;
+  ROSTOS = d.pessoas.map((p) => ({ nome: p.foto, foto: SERVICO + "/painel/img/" + p.foto, cams: p.cams, fora: eraFora(p.foto, false) }));
+  const aberta = Object.keys(CAMERAS).sort((a, b) => CAMERAS[b].juntas - CAMERAS[a].juntas)[0];
+  const montado = $("fimPodcast").style.display === "block"; // a sequência que o plugin acabou de criar não muda as escolhas
+  const [deQual, escolhida] = (lerGuardado("ppGeralDe") || "").split("|"); // escolhida à mão nesta sequência
+  const geral = deQual === seq ? escolhida : aberta && CAMERAS[aberta].juntas > 1 ? aberta : "";
+  if (!montado && geral) { $("pGeral").value = geral; guardar("ppGeral", geral); }
+  if (d.reconhece) for (const c of Object.keys(CAMERAS))
+    if (CAMERAS[c].lidas && !d.pessoas.some((p) => p.cams[c])) ROSTOS.push({ nome: c, foto: FOTOS[c], cams: { [c]: 0 }, vazia: true, fora: eraFora(c, true) });
+  // as linhas que o plugin criou sozinho dão lugar aos rostos
+  if (d.pessoas.length && !montado) {
+    for (const l of todasLinhas()) if (!l.marca) tirarLinha(l);
+    if (!todasLinhas().length && PASSO !== 1) abrirPasso(1);
+  }
+  const livre = (r) => !todasLinhas().some((l) => l.rosto === r);
+  for (const l of todasLinhas()) l.rosto = ROSTOS.find((r) => r.nome === l.marca) || null;
+  for (const l of todasLinhas()) if (!l.rosto) l.rosto = ROSTOS.find((r) => !r.fora && !r.vazia && livre(r) && cameraDe(r) !== "G" && cameraDe(r) === l.cam.value) || null;
+  pintarPessoas();
 }
 
 function guardarPessoas() {
-  guardar("ppPessoas", JSON.stringify(LINHAS.ap.concat(LINHAS.pt).map((l) => [l.grupo, l.nome.value, l.cam.value])));
+  guardar("ppPessoas", JSON.stringify(LINHAS.ap.concat(LINHAS.pt).map((l) => [l.grupo, l.nome.value, l.cam.value, l.marca])));
 }
 
 // lê as caixas: devolve { pessoas, apresentadores } (nomes sem repetição; nome em branco = ignorada)
@@ -682,7 +796,7 @@ function lerPessoas() {
         if (AUTO && AUTO.vozUnica) { vozUnica = true; trilhaAudio = AUTO.trilha; }
         else if (AUTO && AUTO.mapa && AUTO.mapa[base] !== undefined) trilhaAudio = AUTO.mapa[base];
       }
-      // "Sem imagem": só se ouve a voz (não aparece em câmera). A imagem fica na câmera geral/ângulos do apresentador.
+      // "Só na geral": não tem câmera própria. A imagem fica na câmera geral/ângulos do apresentador.
       const semImagem = l.cam.value === "G";
       const camPessoa = semImagem ? ($("pGeral") ? $("pGeral").value : "V1") : l.cam.value;
       pessoas.push({ nome, trilhaAudio, camera: camPessoa, semImagem, vozUnica, auto: aud === -2 });
@@ -738,10 +852,13 @@ const PODCAST = {
   } catch (e) { /* sem armazenamento */ }
   if (!Array.isArray(salvas) || !salvas.some((p) => p[0] === "ap")) salvas = null;
   // áudio "Automático": o painel escolhe a melhor trilha
-  (salvas || [["ap", "Apresentador", "V2"]].concat(semPart ? [] : [["pt", "Participante 01", "V3"]])).forEach((p) => criarLinha(p[0], p[1], p[2]));
+  (salvas || [["ap", "Apresentador", "V2"]].concat(semPart ? [] : [["pt", "Participante 01", "V3"]]))
+    .forEach((p) => criarLinha(p[0], p[1], p[2], undefined, p[3] || (/^(Apresentador|Participante)( \d+)?$/.test(p[1]) ? "" : "1")));
   $("pGeral").value = "V1";
   try { $("pGeral").value = localStorage.getItem("ppGeral") || "V1"; } catch (e) { /* sem armazenamento */ }
-  $("pGeral").addEventListener("change", () => { guardar("ppGeral", $("pGeral").value); pintarFotos(); });
+  $("pGeral").addEventListener("change", () => { guardar("ppGeral", $("pGeral").value); guardar("ppGeralDe", SEQ_VISTA + "|" + $("pGeral").value); pintarPessoas(); });
+  for (const [b, g] of [["rostoAp", "ap"], ["rostoPt", "pt"]]) $(b).addEventListener("click", () => darLugar(ESCOLHIDO, g));
+  $("rostoFora").addEventListener("click", () => deixarFora(ESCOLHIDO));
   setTimeout(() => abrirPasso(salvas ? 3 : 1), 0); // quem já preencheu cai direto no botão de montar
   $("btnMaisApres").addEventListener("click", () => { LISTA_CONFIRMADA = false; criarLinha("ap"); guardarPessoas(); });
   $("btnMaisPart").addEventListener("click", () => {
@@ -753,7 +870,7 @@ const PODCAST = {
 
 // Câmeras realmente usadas (as dos participantes + a geral), em ordem: ["V1","V3"...]
 // Ajusta sozinho as caixas de participantes ao que a sequência aberta realmente tem
-// (câmera que não existe vira outra trilha livre ou "Sem imagem"; áudio que não existe vira Automático).
+// (câmera que não existe vira outra trilha livre ou "Só na geral"; áudio que não existe vira Automático).
 async function ajustarAoSequencia(sequencia) {
   let nV = 0, nA = 0;
   try { nV = await sequencia.getVideoTrackCount(); nA = await sequencia.getAudioTrackCount(); } catch (e) { return ""; }
@@ -767,7 +884,7 @@ async function ajustarAoSequencia(sequencia) {
     if (l.cam.value === "G" || idx(l.cam.value) <= nV) continue;
     const antes = l.cam.value;
     l.cam.value = "G"; // a câmera pedida não existe: essa pessoa só se ouve (sem imagem)
-    avisos.push(antes + " → sem imagem");
+    avisos.push(antes + " → só na geral");
   }
   const g = $("pGeral");
   if (g && idx(g.value) > nV) {
@@ -1286,6 +1403,8 @@ function abrirPasso(n) {
 }
 for (const k of [1, 2, 3]) $("passoT" + k).addEventListener("click", () => { if (k !== PASSO) { AJUSTE_PEDIDO = false; abrirPasso(k); } });
 $("btnPasso1").addEventListener("click", () => {
+  if (!LINHAS.ap.length) return mostrar("Falta dizer quem apresenta: arraste um rosto até Apresentadores, ou clique nele.", true);
+  for (const l of todasLinhas()) l.marca = l.marca || "1"; // a pessoa viu e confirmou
   guardarPessoas();
   LISTA_CONFIRMADA = true;
   const montar = AJUSTE_PEDIDO; // aberto no meio de uma montagem: monta de novo já com os ajustes
@@ -1332,19 +1451,32 @@ $("pOnde").addEventListener("change", mudouOnde); setTimeout(mudouOnde, 0);
 
 // ---- olha a sequência aberta enquanto a aba Podcast está na tela: nome, pedaço marcado e foto das câmeras
 let SEQ_VISTA = "", FOTOS_DE = "", OLHANDO = false, ULTIMO_TRECHO = null;
-async function tirarFotos(ppro, seq, id) {
-  const nV = await seq.getVideoTrackCount();
+async function procurarPessoas(ppro, seq, id) {
+  const nV = await seq.getVideoTrackCount(), cameras = {};
   const s = async (f) => { const t = await f(); return t && t.seconds !== undefined ? t.seconds : Number(t); };
-  for (let i = 0; i < Math.min(nV, 4); i++) {
-    if (ocupado || id !== SEQ_VISTA) return;
-    try {
-      const it = (await (await seq.getVideoTrack(i)).getTrackItems(1, false))[0];
-      if (!it) continue;
-      const path = await (await ppro.ClipProjectItem.cast(await it.getProjectItem())).getMediaFilePath();
-      const t = await s(() => it.getInPoint()) + (await s(() => it.getEndTime()) - await s(() => it.getStartTime())) / 2;
-      const d = await (await falar(SERVICO + "/foto_camera", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, t }) })).json();
-      if (d.foto && id === SEQ_VISTA) { FOTOS["V" + (i + 1)] = SERVICO + "/painel/img/" + d.foto; pintarFotos(); }
-    } catch (e) { /* sem foto: fica só o nome da trilha */ }
+  if (!ROSTOS.length) { PROCURA = "procurando"; pintarPessoas(); }
+  try {
+    for (let i = 0; i < Math.min(nV, 4); i++) {
+      const todos = await (await seq.getVideoTrack(i)).getTrackItems(1, false), clipes = [];
+      for (let k = 0; k < todos.length; k += Math.ceil(todos.length / 40)) clipes.push([todos[k], await s(() => todos[k].getEndTime()) - await s(() => todos[k].getStartTime())]);
+      const total = clipes.reduce((a, q) => a + q[1], 0), pontos = [];
+      for (const f of [0.1, 0.3, 0.5, 0.7, 0.9]) { // cinco momentos espalhados pela trilha inteira
+        let falta = total * f, k = 0;
+        while (k < clipes.length - 1 && falta > clipes[k][1]) falta -= clipes[k++][1];
+        try { pontos.push([await (await ppro.ClipProjectItem.cast(await clipes[k][0].getProjectItem())).getMediaFilePath(), await s(() => clipes[k][0].getInPoint()) + falta]); } catch (e) { /* título ou gráfico: não tem vídeo */ }
+      }
+      if (pontos.length) cameras["V" + (i + 1)] = pontos;
+    }
+    const r = await falar(SERVICO + "/pessoas_cameras", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cameras }) });
+    const d = await r.json();
+    if (ocupado) FOTOS_DE = ""; // montando: não troca as pessoas no meio, olha de novo depois
+    else if (ocupado) FOTOS_DE = ""; // montando: não troca as pessoas no meio, olha de novo depois
+    else if (ocupado) FOTOS_DE = ""; // montando: não troca as pessoas no meio, olha de novo depois
+    else if (ocupado) FOTOS_DE = ""; // montando: não troca as pessoas no meio, olha de novo depois
+    else if (ocupado) FOTOS_DE = ""; // montando: não troca as pessoas no meio, olha de novo depois
+    else if (id === SEQ_VISTA && d.pessoas) receberPessoas(d, id);
+  } finally {
+    if (id === SEQ_VISTA && PROCURA === "procurando") { PROCURA = ""; pintarPessoas(); }
   }
 }
 async function olharSequencia() {
@@ -1358,9 +1490,11 @@ async function olharSequencia() {
     $("seqNome").textContent = seq ? seq.name : "Abra a sequência do podcast na timeline";
     const id = seq ? String(seq.guid) : "";
     if (id !== SEQ_VISTA) {
-      SEQ_VISTA = id; FOTOS_DE = ""; FOTOS = {}; TRECHO_POD = null; pintarFotos();
+      SEQ_VISTA = id; FOTOS_DE = ""; FOTOS = {}; CAMERAS = {}; ROSTOS = []; PROCURA = ""; TRECHO_POD = null;
+      for (const l of todasLinhas()) l.rosto = null;
+      pintarPessoas();
     }
-    if (seq && FOTOS_DE !== id) { FOTOS_DE = id; tirarFotos(ppro, seq, id).catch(() => { /* segue sem fotos */ }); }
+    if (seq && FOTOS_DE !== id) { FOTOS_DE = id; procurarPessoas(ppro, seq, id).catch(() => { /* segue sem fotos */ }); }
     ULTIMO_TRECHO = seq ? await trechoMarcado(seq, true) : null;
     pintarTrecho(ULTIMO_TRECHO);
   } finally { OLHANDO = false; }
