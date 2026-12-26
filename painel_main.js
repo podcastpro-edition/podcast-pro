@@ -1470,10 +1470,6 @@ async function procurarPessoas(ppro, seq, id) {
     const r = await falar(SERVICO + "/pessoas_cameras", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cameras }) });
     const d = await r.json();
     if (ocupado) FOTOS_DE = ""; // montando: não troca as pessoas no meio, olha de novo depois
-    else if (ocupado) FOTOS_DE = ""; // montando: não troca as pessoas no meio, olha de novo depois
-    else if (ocupado) FOTOS_DE = ""; // montando: não troca as pessoas no meio, olha de novo depois
-    else if (ocupado) FOTOS_DE = ""; // montando: não troca as pessoas no meio, olha de novo depois
-    else if (ocupado) FOTOS_DE = ""; // montando: não troca as pessoas no meio, olha de novo depois
     else if (id === SEQ_VISTA && d.pessoas) receberPessoas(d, id);
   } finally {
     if (id === SEQ_VISTA && PROCURA === "procurando") { PROCURA = ""; pintarPessoas(); }
