@@ -70,7 +70,7 @@ def parar_tudo():
 
 HOST = "127.0.0.1"
 PORT = 8765
-VERSAO = "2.3.1"
+VERSAO = "2.4.0"
 URL_ATUALIZACAO = "https://raw.githubusercontent.com/podcastpro-edition/podcast-pro/main/"
 
 RE_START = re.compile(r"silence_start:\s*(-?[\d.]+)")
@@ -3050,7 +3050,7 @@ def _def_criativo(d):
         "area": {"x": num(ar.get("x"), 0.1, 0.9, 0.5), "y": num(ar.get("y"), 0.1, 0.9, 0.5),
                  "larg": num(ar.get("larg"), 0.3, 0.9, 0.8), "alt": num(ar.get("alt"), 0.1, 0.9, 0.5)},
         "pag": {"ativo": bool(pg.get("ativo")), "linhas": int(num(pg.get("linhas"), 1, 8, 3))},
-        "tempos": [float(x) for x in (d.get("tempos") or []) if isinstance(x, (int, float))],
+        "falas": [(str(p["w"]), float(p["s"]), float(p["e"])) for p in (d.get("falas") or [])],
     }
     return fundo, normais, anim, extra
 
@@ -3098,21 +3098,55 @@ def _sprites_linhas(linhas, cam, tam_frac, cx, cy, W, H):
     return sp
 
 
-def _tempos_das_palavras(palavras, orig, ini, fim):
-    """Início de cada palavra do texto (em s desde o começo do criativo), mesmo que o texto tenha sido editado."""
-    m = len(palavras)
-    if not m:
-        return []
-    if orig:
-        n = len(orig)
-        saida = []
-        for i in range(m):
-            pos = i * n / float(m) if n != m else float(i)
-            a = min(n - 1, int(pos))
-            b = min(n - 1, a + 1)
-            f = pos - a
-            saida.append(orig[a] + (orig[b] - orig[a]) * f)
-        return saida
+def _casar_com_a_fala(palavras, falas):
+    """Acha em que hora cada palavra do texto foi dita, mesmo com falas apagadas ou palavras corrigidas.
+    falas: [(palavra, início, fim)]. Devolve (tempos, retomadas): retomadas = índices das palavras em que a leitura
+    recomeça depois de uma fala apagada. Devolve (None, vazio) quando o texto não é o que foi dito."""
+    import difflib
+    import unicodedata
+
+    def limpa(p):
+        return "".join(c for c in unicodedata.normalize("NFD", p.lower()) if c.isalnum())
+    a, b = [limpa(p[0]) for p in falas], [limpa(p) for p in palavras]
+    par = {}  # palavra do texto -> palavra da fala
+    iguais = 0
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if op == "equal":
+            par.update({j1 + k: i1 + k for k in range(j2 - j1) if b[j1 + k]})
+            iguais += sum(1 for x in b[j1:j2] if x)
+        elif op == "replace" and i2 - i1 == j2 - j1:
+            par.update({j1 + k: i1 + k for k in range(j2 - j1) if b[j1 + k]})
+        elif op == "replace":  # corrigida ao lado de um corte: vale a parecida
+            i = i1
+            for j in range(j1, j2):
+                notas = [(difflib.SequenceMatcher(None, a[k], b[j]).ratio(), -k) for k in range(i, i2)]
+                if notas and max(notas)[0] >= 0.6:
+                    par[j] = -max(notas)[1]
+                    i = par[j] + 1
+    if not par or iguais < 0.5 * sum(1 for x in b if x):
+        return None, set()
+    certos = sorted(par)
+    retomadas = set()
+    for x, y in zip(certos, certos[1:]):
+        if par[y] - par[x] > 1 and falas[par[y]][1] - falas[par[x]][2] > 1.0:
+            retomadas.add(y)
+    tempos = []
+    for j in range(len(palavras)):
+        if j in par:
+            tempos.append(falas[par[j]][1])
+            continue
+        antes = [x for x in certos if x < j]
+        depois = [x for x in certos if x > j]
+        if antes and depois:  # palavra acrescentada: entre as vizinhas
+            x, y = antes[-1], depois[0]
+            t0, t1 = falas[par[x]][1], falas[par[y]][1]
+            tempos.append(t0 + (t1 - t0) * (j - x) / float(y - x))
+        else:
+            tempos.append(falas[par[antes[-1] if antes else depois[0]]][1])
+    return tempos, retomadas
+
+
+def _tempos_por_igual(palavras, ini, fim):
     total = sum(len(p) + 1 for p in palavras)
     acum, saida = 0, []
     for p in palavras:
@@ -3150,21 +3184,26 @@ def _preparar_texto(normais, extra, anim, W, H, dur):
         fonte = _achar_fonte(cam["f"], max(10, int(H * tf)))
         cx, cy = ar["x"], ar["y"]
         palavras = txt.split()
-        tempos = _tempos_das_palavras(palavras, extra["tempos"], anim["inicio"], max(anim["inicio"] + 1.0, dur - 0.5))
+        tempos, retomadas = _casar_com_a_fala(palavras, [p for p in extra["falas"] if -0.5 <= p[1] < dur]) if pg["ativo"] else (None, set())
+        na_fala = tempos is not None
+        if not na_fala:
+            tempos = _tempos_por_igual(palavras, anim["inicio"], max(anim["inicio"] + 1.0, dur - 0.5))
         idx, grupos = 0, []  # (bloco, linhas, índice da 1ª palavra)
         for bi, b in enumerate(blocos):
-            linhas = _quebrar_texto(b.replace("\n", " "), fonte, larg_px)
-            passo = pg["linhas"] if pg["ativo"] else max(1, len(linhas))
-            palavras_bloco = 0
-            for k in range(0, len(linhas), passo):
-                g = linhas[k:k + passo]
-                grupos.append((bi, g, idx + palavras_bloco))
-                palavras_bloco += sum(len(l.split()) for l in g)
-            idx += palavras_bloco
+            pal = b.split()
+            cortes = [0] + [j - idx for j in sorted(retomadas) if idx < j < idx + len(pal)] + [len(pal)]
+            for c0, c1 in zip(cortes, cortes[1:]):  # onde uma fala foi apagada, o resto só entra quando a leitura recomeça
+                linhas = _quebrar_texto(" ".join(pal[c0:c1]), fonte, larg_px)
+                passo = pg["linhas"] if pg["ativo"] else max(1, len(linhas))
+                for k in range(0, len(linhas), passo):
+                    g = linhas[k:k + passo]
+                    grupos.append((bi, g, idx + c0))
+                    c0 += sum(len(l.split()) for l in g)
+            idx += len(pal)
         if len(grupos) == 1:
-            paginas.append({"t0": anim["inicio"], "t1": dur, "sp": _sprites_linhas(grupos[0][1], cam, tf, cx, cy, W, H), "ref": 0})
+            paginas.append({"t0": max(anim["inicio"], tempos[0] - 0.12) if na_fala else anim["inicio"], "t1": dur, "sp": _sprites_linhas(grupos[0][1], cam, tf, cx, cy, W, H), "ref": 0})
         else:
-            marcas = [tempos[min(g[2], len(tempos) - 1)] if tempos else anim["inicio"] for g in grupos]
+            marcas = [tempos[g[2]] for g in grupos]
             for k, (bi, g, _i) in enumerate(grupos):
                 t0 = max(anim["inicio"] if k == 0 else 0.0, marcas[k] - 0.12)
                 t1 = max(t0 + 0.4, (marcas[k + 1] - 0.12) if k + 1 < len(grupos) else dur)
@@ -5398,7 +5437,36 @@ def _reiniciar_servidor():
     os.execv(sys.executable, [sys.executable, os.path.abspath(__file__)])
 
 
+def _parar_o_que_esta_rodando():
+    """Atalho "Reiniciar servidor": encerra o servidor anterior, conferindo que o processo é mesmo o nosso Python."""
+    import ctypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.OpenProcess.restype = ctypes.c_void_p
+    try:
+        with open(ARQ_PID, encoding="ascii") as f:
+            pid = int(f.read())
+    except (OSError, ValueError):
+        return False
+    h = k.OpenProcess(0x1000 | 0x0001, False, pid)  # consultar e encerrar
+    if not h:
+        return False
+    h = ctypes.c_void_p(h)
+    try:
+        nome, tam = ctypes.create_unicode_buffer(1024), ctypes.c_ulong(1024)
+        if not k.QueryFullProcessImageNameW(h, 0, nome, ctypes.byref(tam)):
+            return False
+        if os.path.normcase(os.path.dirname(nome.value)) != os.path.normcase(os.path.dirname(sys.executable)):
+            return False
+        return bool(k.TerminateProcess(h, 0))
+    finally:
+        k.CloseHandle(h)
+
+
+ARQ_PID = os.path.join(_RAIZ, "servidor.pid")
+
 if __name__ == "__main__":
+    if "--reiniciar" in sys.argv:
+        _parar_o_que_esta_rodando()
     print(f"PODCAST PRO rodando em http://{HOST}:{PORT}  (Ctrl+C para parar)")
     import time
     servidor = None
@@ -5410,4 +5478,6 @@ if __name__ == "__main__":
             time.sleep(0.5)
     if servidor is None:
         raise SystemExit("A porta 8765 está ocupada por outro programa.")
+    with open(ARQ_PID, "w", encoding="ascii") as f:
+        f.write(str(os.getpid()))
     servidor.serve_forever()

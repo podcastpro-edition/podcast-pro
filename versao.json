@@ -1,10 +1,10 @@
 {
-  "versao": "2.3.1",
-  "notas": "Podcast: se as cameras e o gravador estiverem fora de sincronia, o plugin acerta pelo som numa copia antes de cortar. Corrigido o erro em que os cortes eram feitos mas o video nao aparecia na timeline.",
+  "versao": "2.4.0",
+  "notas": "Criativos em 3 passos: um botao so escreve a fala do trecho, e a arte acompanha o tempo da leitura mesmo quando voce apaga uma fala do meio. Os ajustes ficaram em Mais opcoes.",
   "arquivos": {
-    "server.py": "c40cff68c511629cc258a3309f8281ff363ba3696ff82dbd3df5a1a503b2bc48",
-    "painel_index.html": "748d5d45d597f5d20c8ad05f44d73014549adf6c7799dbb40494ddf16ad9d946",
-    "painel_main.js": "c68403c39e9e216a848c8366ace73b704b03e6fe88b07c3bec5d7c714e3a7648",
+    "server.py": "1f99b6a96d371516cf3580f1b5a563a6038f78967b70ed9ea905a4a2c57e72be",
+    "painel_index.html": "31feb938f7a9f47ddbd48926d17bf67f8fc6a1ce13cacf88847b0743dcdd0644",
+    "painel_main.js": "750718deb656b03b5ff5b7ca83b2bb92d879455770f2a18f59996da8ea74de01",
     "img_Bold.png": "11b25dacea1e3b4b7f59249029620f8249af0d13a1d5d55e41e98ebeac134f98",
     "img_Classic.png": "0727478911993ee3d965a8f79d8c41c32ae054118a160adeac55e9e596c1b753",
     "img_Film.png": "c95c7ccc59a1baf6d3f21112a9ddd1ad0cf3184be6c012e7f8c0a5aa74faea85",

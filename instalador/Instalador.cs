@@ -1,4 +1,4 @@
-﻿// PODCAST PRO - instalador v14 (C#, compilado com o csc que já vem no Windows)
+﻿// PODCAST PRO - instalador v15 (C#, compilado com o csc que já vem no Windows)
 // Baixa a versão mais nova do GitHub na hora de instalar e confere cada arquivo;
 // se não der, instala a versão que vai embutida nele.
 using System;
@@ -14,6 +14,13 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using Microsoft.Win32;
+
+[assembly: AssemblyTitle("Instalador do PODCAST PRO")]
+[assembly: AssemblyDescription("Instala o painel PODCAST PRO no Adobe Premiere")]
+[assembly: AssemblyProduct("PODCAST PRO")]
+[assembly: AssemblyCompany("PODCAST PRO")]
+[assembly: AssemblyVersion("15.0.0.0")]
+[assembly: AssemblyFileVersion("15.0.0.0")]
 
 class Instalador
 {
@@ -272,7 +279,7 @@ class Instalador
         {
             Directory.CreateDirectory(RAIZ);
             log = new StreamWriter(Path.Combine(RAIZ, "instalacao.log"), true, new UTF8Encoding(false));
-            Log("Instalador v14 (PODCAST PRO " + VERSAO + " embutido) em " + RAIZ);
+            Log("Instalador v15 (PODCAST PRO " + VERSAO + " embutido) em " + RAIZ);
             Action[] etapas = { CopiarPrograma, InstalarPython, BaixarFFmpeg, InstalarPacotes, BaixarModelo, LigarComWindows, InstalarPainel };
             for (atual = 0; atual < 7; atual++)
             {
@@ -353,9 +360,6 @@ class Instalador
         }
         foreach (string pasta in new string[] { "cache", "backup", "mogrts", "estilos", @"cache\criativos", @"cache\overlays" })
             Directory.CreateDirectory(Path.Combine(RAIZ, pasta));
-        string bat = "@echo off\r\nfor /f \"tokens=5\" %%a in ('netstat -ano ^| findstr \":8765\" ^| findstr LISTENING') do taskkill /F /PID %%a >nul 2>&1\r\n" +
-                     "start \"\" /B \"" + RAIZ + "\\python\\pythonw.exe\" \"" + RAIZ + "\\service\\server.py\"\r\n";
-        Gravar(Path.Combine(RAIZ, "REINICIAR_SERVIDOR.bat"), Encoding.Default.GetBytes(bat));
         Msg("Programa copiado.", 1);
     }
 
@@ -402,12 +406,35 @@ class Instalador
 
     static void PararServidor()
     {
-        try
-        {
-            Rodar("cmd.exe", "/c for /f \"tokens=5\" %a in ('netstat -ano ^| findstr \":8765\" ^| findstr LISTENING') do taskkill /F /PID %a", null, 30000, false);
-        }
-        catch { }
+        PararServidorEm(RAIZ);
+        string atual = InstalacaoAtual();
+        if (atual != "" && !string.Equals(atual, RAIZ, StringComparison.OrdinalIgnoreCase)) PararServidorEm(atual);
         Thread.Sleep(800);
+    }
+
+    // encerra só o Python que está dentro da pasta do PODCAST PRO
+    static void PararServidorEm(string raiz)
+    {
+        string pasta = Path.Combine(raiz, "python") + "\\";
+        foreach (string nome in new string[] { "pythonw", "python" })
+            foreach (Process p in Process.GetProcessesByName(nome))
+                using (p)
+                {
+                    try
+                    {
+                        if (!p.MainModule.FileName.StartsWith(pasta, StringComparison.OrdinalIgnoreCase)) continue;
+                        p.Kill(); p.WaitForExit(5000);
+                    }
+                    catch (Exception e) { Log("Não consegui parar o processo: " + e.Message); }
+                }
+    }
+
+    static void CriarAtalho(string lnk, string programa, string argumentos, string pasta)
+    {
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+        dynamic a = shell.CreateShortcut(lnk);
+        a.TargetPath = programa; a.Arguments = argumentos; a.WorkingDirectory = pasta;
+        a.Save();
     }
 
     static string Python { get { return Path.Combine(RAIZ, @"python\python.exe"); } }
@@ -492,9 +519,12 @@ class Instalador
         using (RegistryKey k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
             k.SetValue("PODCAST PRO", "\"" + pyw + "\" \"" + srv + "\"", RegistryValueKind.String);
         Msg("Criando o atalho na área de trabalho...", 0.3);
-        string ps = "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\\" + NOME_ATALHO +
-                    ".lnk'); $s.TargetPath='" + Path.Combine(RAIZ, "REINICIAR_SERVIDOR.bat") + "'; $s.WorkingDirectory='" + RAIZ + "'; $s.Save()";
-        Rodar("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -Command \"" + ps + "\"", null, 60000, false);
+        try
+        {
+            CriarAtalho(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), NOME_ATALHO + ".lnk"),
+                        pyw, "\"" + srv + "\" --reiniciar", RAIZ);
+        }
+        catch (Exception e) { Log("Aviso: sem o atalho: " + e.Message); }
         Msg("Ligando o programa local...", 0.5);
         PararServidor();
         ProcessStartInfo si = new ProcessStartInfo(pyw, "\"" + srv + "\"");

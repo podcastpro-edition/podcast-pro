@@ -2845,7 +2845,7 @@ const AJUDA = {
   Inicio: "1. No Premiere, abra a sequência em que você vai trabalhar.\n2. Aqui, clique no que você quer fazer.\n3. Ajuste as opções e clique no botão colorido, embaixo.\n\nFicou em dúvida numa aba? Clique no ? dela.",
   Podcast: "1. Na sequência, deixe cada câmera numa trilha de vídeo (V1, V2, V3) e os microfones nas trilhas de áudio, já sincronizados.\n2. Siga os 3 passos: quem aparece, o ritmo dos cortes e montar.\n3. Sai uma cópia com os cortes; a original não muda.\n\nPara mudar um passo, clique nele. Os microfones são achados sozinhos; se errar, escolha em Mais opções.",
   Legendas: "1. Abra a sequência com a fala e deixe uma trilha de vídeo vazia para as legendas.\n2. Escolha um modelo e o trecho.\n3. Clique em Criar legendas, corrija o texto e confirme.\n\nPara mudar uma legenda pronta, clique nela na timeline e use Editar.",
-  Criativos: "Criativo é uma frase animada sobre uma imagem.\n\n1. Na timeline, marque o trecho: cursor no começo e tecla I, cursor no fim e tecla O.\n2. Escolha a imagem e escreva a frase, ou clique em Escrever o que foi dito.\n3. Confira a prévia e clique em Criar criativo.",
+  Criativos: "Criativo é uma frase animada sobre uma imagem.\n\n1. Na timeline, marque o trecho: cursor no começo e tecla I, cursor no fim e tecla O.\n2. Clique em Escrever a fala do trecho. Apague do texto o que não faz parte da leitura: a arte acompanha o que sobrar.\n3. Escolha a imagem, confira a prévia e clique em Criar criativo.",
   Vertical: "1. Abra a sequência do podcast já montada, com os cortes de câmera.\n2. Escolha o formato e o quanto a imagem acompanha o rosto.\n3. Clique em Converter. Sai uma sequência nova; a original não muda.",
   Virais: "1. Abra a sequência do podcast.\n2. Escolha a duração e clique em Achar virais.\n3. Clique num resultado para ir até o trecho na timeline.\n\nA nota vai de 0 a 100: quanto maior, mais chance de prender quem assiste.",
   Silencios: "1. Abra uma sequência que tenha só o vídeo que você quer cortar.\n2. Escolha o ritmo e clique em Ver quanto vai ser cortado.\n3. Se gostou, clique em Cortar silêncios. Sai uma sequência nova; a original não muda.",
@@ -4199,12 +4199,12 @@ $("carregando").addEventListener("click", () => { if (!CARREGANDO.ativo) $("carr
     fundo: { escurecer: 40, desfoque: 0, zoomLento: true, entrada: "fade", duracao: 0.6, saida: true },
     textos: [novoTexto("Frase", 7, 45, "#FFFFFF", 78), novoTexto("Referências (opcional, uma por linha)", 4, 72, "#FFB000", 60)],
     anim: { entrada: "subir", duracao: 0.35, atraso: 0.12, saida: "fade", inicio: 0.5 },
-    area: { x: 50, y: 50, larg: 80, alt: 50 }, pag: { ativo: false, linhas: 3 }, tempos: [],
-    formato: "h", guias: false, abertoT: -1, animAberta: false, io: null,
-    sec: { trecho: true, imagem: false, previa: true, textos: true, anim: false }, v: 2,
+    area: { x: 50, y: 50, larg: 80, alt: 50 }, pag: { ativo: false, linhas: 3 }, fala: [], falaIni: 0, // cada palavra dita e a hora dela na timeline
+    formato: "h", formatoSeq: "", guias: false, abertoT: -1, io: null,
+    passo: 1, longe: 1, digitar: false, comRef: false, opcoes: false, criado: false,
   });
   const salvarC = () => { try { localStorage.setItem("ppCriativo", JSON.stringify(Object.assign({}, C, { io: null }))); } catch (e) { /* sem armazenamento */ } };
-  const carregarC = () => { try { const j = JSON.parse(localStorage.getItem("ppCriativo") || "null"); if (j && j.fundo && j.textos && j.textos.length) return Object.assign(padraoC(), j, { io: null, v: 2, sec: Object.assign(padraoC().sec, j.v === 2 ? j.sec : {}) }); } catch (e) { /* ignora */ } return padraoC(); };
+  const carregarC = () => { try { const j = JSON.parse(localStorage.getItem("ppCriativo") || "null"); if (j && j.fundo && j.textos && j.textos.length) return Object.assign(padraoC(), j, { io: null, passo: 1, longe: j.textos[0].texto.trim() ? 3 : 1, digitar: false, opcoes: false, criado: false }); } catch (e) { /* ignora */ } return padraoC(); };
 
   function linhaParaDefC(l) {
     const o = { f: l.f, tam: l.tam / 100, y: l.y / 100, x: l.x / 100, cor: hex2rgb(l.cor) || [255, 255, 255], caixa: l.caixa, rot: 0 };
@@ -4222,7 +4222,7 @@ $("carregando").addEventListener("click", () => { if (!CARREGANDO.ativo) $("carr
       anim: { entrada: C.anim.entrada, duracao: C.anim.duracao, atraso: C.anim.atraso, saida: C.anim.saida, inicio: C.anim.inicio },
       area: { x: C.area.x / 100, y: C.area.y / 100, larg: C.area.larg / 100, alt: C.area.alt / 100 },
       paginas: { ativo: !!C.pag.ativo, linhas: C.pag.linhas },
-      tempos: C.tempos || [],
+      falas: C.fala.map((p) => ({ w: p.w, s: p.s - (C.io ? C.io.ini : C.falaIni), e: p.e - (C.io ? C.io.ini : C.falaIni) })),
     };
   }
   const msgC = (t, erro) => mostrar(t, erro);
@@ -4250,8 +4250,8 @@ $("carregando").addEventListener("click", () => { if (!CARREGANDO.ativo) $("carr
     }, 300);
   }
 
-  function desenharC() {
-    const y0 = rolagem();
+  function desenharC(noTopo) {
+    const y0 = noTopo ? 0 : rolagem();
     desenharCInterno();
     ajustarPalco("crMoldura", "crPrevia", null);
     if ($("crMoldura")) PALCO_C = PALCO_W;
@@ -4259,122 +4259,151 @@ $("carregando").addEventListener("click", () => { if (!CARREGANDO.ativo) $("carr
     volta(); setTimeout(volta, 60); setTimeout(volta, 350);
   }
 
-  // caixa que abre/fecha ao clicar no título (fechada: o conteúdo vai para uma caixa solta, que não aparece)
-  const secao = (chave, titulo) => {
-    const aberta = C.sec[chave] !== false;
-    const card = el("div", "ed-card");
-    const cab = el("div"); cab.style.display = "flex"; cab.style.alignItems = "center"; cab.style.cursor = "pointer";
-    cab.style.padding = "9px 10px"; cab.style.borderRadius = "8px"; cab.style.backgroundColor = "#2d2d46"; cab.style.marginBottom = aberta ? "6px" : "0";
-    const tt = el("div", "", titulo); tt.style.flex = "1"; tt.style.fontSize = "16px"; tt.style.fontWeight = "700"; tt.style.color = "#ffffff";
-    const sa = el("div", "", aberta ? "▾" : "▸"); sa.style.fontSize = "22px"; sa.style.color = aberta ? "#b9acff" : "#8a8a9c";
-    cab.appendChild(tt); cab.appendChild(sa);
-    cab.addEventListener("click", () => { C.sec[chave] = !aberta; salvarC(); desenharC(); });
-    card.appendChild(cab);
-    caixaC.appendChild(card);
-    return aberta ? card : el("div");
-  };
-  const cartao = (titulo) => { const c = el("div", "ed-card"); c.appendChild(el("div", "ed-tit", titulo)); return c; };
-  const miniBtn = (txt, fn, cls) => { const b = el("div", "ed-btn" + (cls ? " " + cls : ""), txt); b.style.width = "auto"; b.style.paddingLeft = "10px"; b.style.paddingRight = "10px"; b.addEventListener("click", fn); return b; };
+  const botaoC = (cls, txt, fn) => { const b = el("div", cls, txt); b.addEventListener("click", fn); return b; };
+  function irC(n) {
+    C.passo = n; C.longe = Math.max(C.longe, n);
+    desenharC(true); agendarPreviaC(); olharTrechoC();
+  }
+  const COMO_MARCAR = "Na timeline, marque o pedaço: tecla I no começo e tecla O no fim.";
+  function textoTrechoC() {
+    if (!C.io) return COMO_MARCAR;
+    const qual = "de " + fmtT(C.io.ini) + " até " + fmtT(C.io.fim) + ".";
+    return C.passo === 3 ? "Vai entrar na timeline " + qual : "Trecho marcado: " + qual;
+  }
+  async function olharTrechoC() { // mostra o que está marcado agora, sem reclamar se não houver nada
+    const antes = C.formato;
+    try { await lerInOutC(false); } catch (e) { C.io = null; }
+    if (C.formato !== antes) { desenharC(); agendarPreviaC(); }
+    if ($("crTrecho")) $("crTrecho").textContent = textoTrechoC();
+  }
 
-  function desenharCInterno() {
-    caixaC.innerHTML = "";
-    // ---- 1. trecho IN/OUT + fala
-    const t1 = secao("trecho", "1. Trecho na timeline");
-    const info = el("div", "rt", C.io ? "Trecho marcado: " + fmtT(C.io.ini) + " até " + fmtT(C.io.fim) + "  (" + (C.io.fim - C.io.ini).toFixed(1).replace(".", ",") + " s)" : "Na timeline: cursor no começo e tecla I; cursor no fim e tecla O. Depois clique em Ler o trecho marcado.");
-    info.style.fontSize = "12px"; info.style.marginBottom = "4px"; t1.appendChild(info);
-    const lin1 = el("div"); lin1.style.display = "flex";
-    const bLer = miniBtn("Ler o trecho marcado", async () => {
-      let r = null, erro = "";
-      try { r = await lerInOutC(false); } catch (e) { erro = (e && e.message) ? e.message : String(e); }
-      desenharC();
-      const nome = C.ioLido ? "\"" + C.ioLido.nome + "\"" : "ativa";
-      if (erro) msgC("Não consegui ler o IN/OUT: " + erro, true);
-      else if (!r) msgC("Não achei IN/OUT na sequência " + nome + " (li entrada " + fmtT(C.ioLido.pin) + ", saída " + fmtT(C.ioLido.pout) + "). Clique na timeline dessa sequência, marque I e O e leia de novo.", true);
-      else await semPressa(escreverFalaC); // leu o trecho: já troca a frase pelo que foi dito nele
-    });
-    bLer.style.marginRight = "6px"; lin1.appendChild(bLer);
-    lin1.appendChild(miniBtn("✍ Escrever o que foi dito", () => semPressa(escreverFalaC), "verde"));
-    t1.appendChild(lin1);
-
-    // ---- 2. imagem de fundo
-    const t2 = secao("imagem", "2. Imagem de fundo");
-    const lin2 = el("div"); lin2.style.display = "flex"; lin2.style.alignItems = "center";
-    const bImg = miniBtn(C.imagem ? "Trocar imagem" : "Escolher imagem", escolherImagemC);
-    bImg.style.marginRight = "8px"; lin2.appendChild(bImg);
-    const mini = document.createElement("img"); mini.id = "crMini"; mini.style.display = "none"; mini.style.height = "48px"; mini.style.maxWidth = "86px";
-    mini.style.objectFit = "contain"; mini.style.marginRight = "8px"; lin2.appendChild(mini);
-    const nomeI = el("div", "rt", C.imagem ? C.nomeImg : "Sem imagem (usa cor lisa)"); nomeI.style.fontSize = "14px"; nomeI.style.flex = "1"; nomeI.style.minWidth = "0"; nomeI.style.overflow = "hidden"; nomeI.style.textOverflow = "ellipsis"; nomeI.style.whiteSpace = "nowrap"; lin2.appendChild(nomeI);
-    if (C.imagem) lin2.appendChild(miniBtn("✕", () => { C.imagem = ""; C.nomeImg = ""; desenharC(); agendarPreviaC(); }));
-    t2.appendChild(lin2);
-    setTimeout(mostrarMini, 0);
-    t2.appendChild(linha("Escurecer a imagem", stepper(C.fundo, "escurecer", 0, 90, 5, "%")));
-    t2.appendChild(linha("Desfoque", stepper(C.fundo, "desfoque", 0, 30, 1, "")));
-    t2.appendChild(linha("Zoom lento durante o criativo", bolinha(C.fundo.zoomLento, (on) => { C.fundo.zoomLento = on; agendarPreviaC(); })));
-    t2.appendChild(linha("Animação de entrada da imagem", selecionar(ENTR_IMG, C.fundo.entrada, (v) => { C.fundo.entrada = v; agendarPreviaC(); }, "190px")));
-    t2.appendChild(linha("Duração da entrada (s)", stepper(C.fundo, "duracao", 0.1, 2, 0.1, " s", 1)));
-    t2.appendChild(linha("Sumir suave no final", bolinha(C.fundo.saida, (on) => { C.fundo.saida = on; agendarPreviaC(); })));
-
-    // ---- prévia
-    const tp = secao("previa", "Prévia");
-    const fm = el("div"); fm.style.display = "flex"; fm.style.flexWrap = "wrap"; fm.style.marginBottom = "6px";
-    const botoesC = [];
-    for (const [v, n] of [["h", "Vídeo horizontal"], ["v", "Vídeo vertical"]]) {
-      const b = el("div", "ed-btn", n); b.style.marginRight = "6px"; b.style.width = "auto"; b.style.paddingLeft = "10px"; b.style.paddingRight = "10px";
-      if (C.formato === v) { b.style.backgroundColor = "#4a3fa0"; }
-      botoesC.push([b, v]);
-      b.addEventListener("click", () => { trocarFormatoLeve(C, v, botoesC, "crMoldura", "crPrevia", null); agendarPreviaC(); });
-      fm.appendChild(b);
-    }
-    const bg = el("div", "ed-btn", C.guias ? "Guias: ligadas" : "Guias: desligadas"); bg.style.width = "auto"; bg.style.paddingLeft = "10px"; bg.style.paddingRight = "10px";
-    if (C.guias) bg.style.backgroundColor = "#4a3fa0";
-    bg.addEventListener("click", () => { C.guias = !C.guias; bg.textContent = C.guias ? "Guias: ligadas" : "Guias: desligadas"; bg.style.backgroundColor = C.guias ? "#4a3fa0" : ""; agendarPreviaC(); });
-    fm.appendChild(bg); tp.appendChild(fm);
-    const vert = C.formato === "v";
+  // um passo, como na aba Podcast: devolve o corpo só quando está aberto
+  function passoC(n, titulo, resumo) {
+    const aberto = C.passo === n, feito = !aberto && n < C.longe;
+    const p = el("div", "passo_ " + (aberto ? "aberto" : feito ? "feito" : "depois"));
+    const topo = el("div", "ptopo"); topo.id = "crPasso" + n;
+    topo.appendChild(el("div", "pnum", feito ? "✓" : String(n)));
+    const tit = el("div", "ptit", titulo);
+    if (feito && resumo) tit.appendChild(el("div", "pres", resumo));
+    topo.appendChild(tit);
+    if (feito) { const m = el("div", "pmudar", "Mudar"); m.style.display = "block"; topo.appendChild(m); }
+    topo.addEventListener("click", () => { if (C.passo !== n) irC(n); });
+    p.appendChild(topo); caixaC.appendChild(p);
+    if (!aberto) return null;
+    const corpo = el("div", "pcorpo"); p.appendChild(corpo);
+    return corpo;
+  }
+  const infoTrechoC = () => { const d = el("div", "dica", textoTrechoC()); d.id = "crTrecho"; return d; };
+  function campoTextoC(i, altura, exemplo) {
+    const ta = document.createElement("textarea");
+    ta.id = "crTexto" + i; ta.value = C.textos[i].texto; ta.placeholder = exemplo;
+    ta.style.height = altura + "px"; ta.style.fontSize = "14px"; ta.style.lineHeight = "20px"; ta.style.marginTop = "8px";
+    ta.addEventListener("input", () => { C.textos[i].texto = ta.value; agendarPreviaC(); });
+    return ta;
+  }
+  function previaC(onde) {
     const mold = el("div"); mold.id = "crMoldura"; mold.style.position = "relative";
     if (PALCO_C) mold.style.height = Math.round(PALCO_C * 9 / 16) + "px";
-    const im = document.createElement("img"); im.id = "crPrevia"; im.className = "ed-prev"; im.setAttribute("data-vert", vert ? "1" : "0"); im.style.display = "block";
+    const im = document.createElement("img"); im.id = "crPrevia"; im.className = "ed-prev"; im.setAttribute("data-vert", C.formato === "v" ? "1" : "0"); im.style.display = "block";
     if (ULTIMA_C) im.src = ULTIMA_C;
-    mold.appendChild(im); tp.appendChild(mold);
+    mold.appendChild(im); onde.appendChild(mold);
+  }
 
-    // ---- 3. textos
-    const t3 = secao("textos", "3. Textos");
-    C.textos.forEach((t, i) => {
-      const cab = el("div"); cab.style.display = "flex"; cab.style.alignItems = "center"; cab.style.marginTop = "6px";
-      const nome = el("div", "rt", t.titulo); nome.style.flex = "1"; nome.style.fontSize = "14px"; cab.appendChild(nome);
-      const ab = el("div", "", C.abertoT === i ? "Mais ajustes ▾" : "Mais ajustes ▸"); ab.style.fontSize = "12px"; ab.style.cursor = "pointer"; ab.style.padding = "2px 6px"; ab.style.color = C.abertoT === i ? "#b9acff" : "#8a8a9c";
-      ab.addEventListener("click", () => { C.abertoT = C.abertoT === i ? -1 : i; desenharC(); agendarPreviaC(); });
-      cab.appendChild(ab); t3.appendChild(cab);
-      const ta = document.createElement("textarea");
-      ta.value = t.texto; ta.rows = i === 0 ? 5 : 3; ta.style.fontSize = "16px"; ta.style.lineHeight = "22px"; ta.style.minHeight = (i === 0 ? 120 : 80) + "px"; ta.placeholder = i === 0 ? "Escreva a frase (ou use \"Escrever o que foi dito\")" : "Uma por linha, na ordem dos trechos. Ex.:\nMateus 5:5\nMateus 5:9";
-      ta.style.width = "100%"; ta.style.boxSizing = "border-box"; ta.style.backgroundColor = "#0f0f16"; ta.style.color = "#e6e6ee"; ta.style.border = "1px solid #3a3a4c"; ta.style.borderRadius = "8px"; ta.style.padding = "8px";
-      ta.addEventListener("input", () => { t.texto = ta.value; agendarPreviaC(); });
-      t3.appendChild(ta);
-      if (i === 0) { const d0 = el("div", "rt", "Para a referência trocar, separe os trechos do texto com uma linha em branco: o 1º trecho usa a 1ª referência, o 2º usa a 2ª, e assim por diante."); d0.style.fontSize = "13px"; d0.style.color = "#8a8a9c"; t3.appendChild(d0); }
-      if (i === 0) {
-        t3.appendChild(linha("Entrar por partes, acompanhando a fala", bolinha(C.pag.ativo, (on) => { C.pag.ativo = on; desenharC(); agendarPreviaC(); })));
-        if (C.pag.ativo) t3.appendChild(linha("Quantas linhas por vez", stepper(C.pag, "linhas", 1, 8, 1, "")));
-        if (C.abertoT === i) {
-        const ta2 = el("div", "rt", "Espaço do texto (retângulo verde na prévia, com as guias ligadas)"); ta2.style.fontSize = "14px"; ta2.style.marginTop = "6px"; t3.appendChild(ta2);
-        t3.appendChild(linha("Largura do espaço", stepper(C.area, "larg", 30, 90, 5, "%")));
-        t3.appendChild(linha("Altura do espaço", stepper(C.area, "alt", 10, 90, 5, "%")));
-        t3.appendChild(linha("Posição horizontal", stepper(C.area, "x", 10, 90, 1, "%")));
-        t3.appendChild(linha("Posição vertical", stepper(C.area, "y", 10, 90, 1, "%")));
-        }
-      } else if (C.abertoT === i) t3.appendChild(linha("Largura do texto na tela", stepper(t, "larg", 30, 90, 5, "%")));
-      if (C.abertoT === i) t3.appendChild(opcoesLinha(t.linha, i, true, i === 0));
-    });
+  function desenharCInterno() {
+    caixaC.innerHTML = ""; $("crFixa").innerHTML = "";
+    const frase = C.textos[0].texto.trim();
 
-    // ---- animação do texto
-    const t4 = secao("anim", "Animação do texto");
-    {
-      t4.appendChild(selecionar(ANIMS, C.anim.entrada, (v) => { C.anim.entrada = v; agendarPreviaC(); }));
-      t4.appendChild(linha("Velocidade da entrada (s)", stepper(C.anim, "duracao", 0.1, 1.2, 0.05, " s", 2)));
-      t4.appendChild(linha("Atraso entre linhas (s)", stepper(C.anim, "atraso", 0, 0.4, 0.02, " s", 2)));
-      t4.appendChild(linha("Texto começa depois de (s)", stepper(C.anim, "inicio", 0, 3, 0.1, " s", 1)));
-      t4.appendChild(linha("Saída suave (some devagar)", bolinha(C.anim.saida !== "nenhuma", (on) => { C.anim.saida = on ? "fade" : "nenhuma"; agendarPreviaC(); })));
+    // ---- 1. a frase
+    const p1 = passoC(1, "O que foi dito?", frase.length > 40 ? frase.slice(0, 40).trim() + "…" : frase || "Sem texto");
+    if (p1) {
+      p1.appendChild(infoTrechoC());
+      if (!frase && !C.digitar) {
+        p1.appendChild(botaoC("bt grande", "Escrever a fala do trecho", () => semPressa(escreverFalaC)));
+        p1.appendChild(botaoC("cr-link", "Prefiro digitar", () => { C.digitar = true; C.fala = []; C.pag.ativo = false; desenharC(); }));
+      } else {
+        p1.appendChild(campoTextoC(0, 130, "Escreva a frase"));
+        if (C.fala.length) p1.appendChild(el("div", "dica", "Apague o que não faz parte da leitura. O texto continua entrando na hora em que cada parte é lida."));
+        if (C.comRef || C.textos[1].texto.trim()) {
+          p1.appendChild(campoTextoC(1, 60, "Mateus 5:5"));
+          p1.appendChild(el("div", "dica", "Mais de uma referência? Escreva uma por linha e separe os trechos do texto com uma linha em branco."));
+        } else p1.appendChild(botaoC("cr-link", "+ Colocar uma referência (ex.: Mateus 6:14)", () => { C.comRef = true; desenharC(); }));
+        p1.appendChild(botaoC("mini", "Ler de novo o trecho marcado", () => semPressa(escreverFalaC)));
+        p1.appendChild(botaoC("bt", "Pronto, próximo", () => irC(C.longe > 2 ? 3 : 2)));
+      }
     }
 
-    caixaC.appendChild(linha("Arquivo leve (1080p): mais rápido e menor; em sequência 4K o Premiere amplia", bolinha(!!C.leve, (on) => { C.leve = on; salvarC(); })));
+    // ---- 2. a imagem
+    const p2 = passoC(2, "Imagem de fundo", C.imagem ? C.nomeImg : "Sem imagem");
+    if (p2 && C.imagem) {
+      const lin = el("div"); lin.style.display = "flex"; lin.style.alignItems = "center";
+      const mini = document.createElement("img"); mini.id = "crMini"; mini.style.display = "none"; mini.style.height = "48px"; mini.style.maxWidth = "86px"; mini.style.objectFit = "contain"; mini.style.marginRight = "8px";
+      const nome = el("div", "rt", C.nomeImg); nome.style.flex = "1"; nome.style.minWidth = "0"; nome.style.wordBreak = "break-word";
+      lin.appendChild(mini); lin.appendChild(nome); p2.appendChild(lin);
+      setTimeout(mostrarMini, 0);
+      p2.appendChild(botaoC("mini", "Trocar imagem", escolherImagemC));
+      p2.appendChild(botaoC("bt", "Pronto, próximo", () => irC(3)));
+      p2.appendChild(botaoC("cr-link", "Tirar a imagem", () => { C.imagem = ""; C.nomeImg = ""; desenharC(); agendarPreviaC(); }));
+    } else if (p2) {
+      p2.appendChild(botaoC("bt grande", "Escolher imagem", escolherImagemC));
+      p2.appendChild(botaoC("cr-link", "Continuar sem imagem", () => irC(3)));
+    }
+
+    // ---- 3. conferir e criar
+    const p3 = passoC(3, "Conferir e criar", "");
+    if (p3) {
+      if (!C.opcoes) previaC(p3);
+      p3.appendChild(infoTrechoC());
+      const b = botaoC("bt grande", "Criar criativo", () => semPressa(criarCriativoC)); b.id = "btnCriarCriativo"; p3.appendChild(b);
+      if (C.criado) p3.appendChild(botaoC("cr-link", "Fazer outro criativo", () => {
+        C.textos.forEach((t) => { t.texto = ""; }); C.fala = []; C.digitar = C.comRef = C.criado = false; C.longe = 1; irC(1);
+      }));
+    }
+
+    // ---- mais opções: a prévia fica presa embaixo, para ver o efeito de cada ajuste
+    const menu = botaoC("menu", (C.opcoes ? "▾" : "▸") + " Mais opções", () => { C.opcoes = !C.opcoes; desenharC(); agendarPreviaC(); });
+    menu.id = "crMenuOp"; caixaC.appendChild(menu);
+    if (C.opcoes) { previaC($("crFixa")); opcoesC(); }
+  }
+
+  function opcoesC() {
+    const grupo = (titulo) => { caixaC.appendChild(el("h2", "", titulo)); const c = el("div", "ed-card"); caixaC.appendChild(c); return c; };
+    const g1 = grupo("Imagem");
+    g1.appendChild(linha("Escurecer", stepper(C.fundo, "escurecer", 0, 90, 5, "%")));
+    g1.appendChild(linha("Desfocar", stepper(C.fundo, "desfoque", 0, 30, 1, "")));
+    g1.appendChild(linha("Zoom lento", bolinha(C.fundo.zoomLento, (on) => { C.fundo.zoomLento = on; agendarPreviaC(); })));
+    g1.appendChild(linha("Como entra", selecionar(ENTR_IMG, C.fundo.entrada, (v) => { C.fundo.entrada = v; agendarPreviaC(); }, "190px")));
+    g1.appendChild(linha("Duração da entrada", stepper(C.fundo, "duracao", 0.1, 2, 0.1, " s", 1)));
+    g1.appendChild(linha("Sumir suave no final", bolinha(C.fundo.saida, (on) => { C.fundo.saida = on; agendarPreviaC(); })));
+
+    const g2 = grupo("Texto");
+    g2.appendChild(linha("Entrar por partes, junto com a fala", bolinha(C.pag.ativo, (on) => { C.pag.ativo = on; desenharC(); agendarPreviaC(); })));
+    if (C.pag.ativo) g2.appendChild(linha("Quantas linhas por vez", stepper(C.pag, "linhas", 1, 8, 1, "")));
+    C.textos.forEach((t, i) => {
+      const aberto = C.abertoT === i;
+      g2.appendChild(botaoC("mais", (aberto ? "▾" : "▸") + (i === 0 ? " Fonte, cor e posição" : " Referência: fonte, cor e posição"), () => { C.abertoT = aberto ? -1 : i; desenharC(); agendarPreviaC(); }));
+      if (!aberto) return;
+      if (i === 0) {
+        g2.appendChild(linha("Largura do espaço", stepper(C.area, "larg", 30, 90, 5, "%")));
+        g2.appendChild(linha("Altura do espaço", stepper(C.area, "alt", 10, 90, 5, "%")));
+        g2.appendChild(linha("Posição horizontal", stepper(C.area, "x", 10, 90, 1, "%")));
+        g2.appendChild(linha("Posição vertical", stepper(C.area, "y", 10, 90, 1, "%")));
+      } else g2.appendChild(linha("Largura na tela", stepper(t, "larg", 30, 90, 5, "%")));
+      g2.appendChild(opcoesLinha(t.linha, i, true, i === 0));
+    });
+
+    const g3 = grupo("Animação do texto");
+    g3.appendChild(selecionar(ANIMS, C.anim.entrada, (v) => { C.anim.entrada = v; agendarPreviaC(); }));
+    g3.appendChild(linha("Duração da entrada", stepper(C.anim, "duracao", 0.1, 1.2, 0.05, " s", 2)));
+    g3.appendChild(linha("Atraso entre linhas", stepper(C.anim, "atraso", 0, 0.4, 0.02, " s", 2)));
+    g3.appendChild(linha("Começa depois de", stepper(C.anim, "inicio", 0, 3, 0.1, " s", 1)));
+    g3.appendChild(linha("Sumir suave", bolinha(C.anim.saida !== "nenhuma", (on) => { C.anim.saida = on ? "fade" : "nenhuma"; agendarPreviaC(); })));
+
+    const g4 = grupo("Prévia e arquivo");
+    const fm = el("div", "chips"); fm.style.marginTop = "4px";
+    for (const [v, n] of [["h", "Horizontal"], ["v", "Vertical"]]) fm.appendChild(botaoC(C.formato === v ? "chip on" : "chip", n, () => { C.formato = v; desenharC(); agendarPreviaC(); }));
+    g4.appendChild(fm);
+    g4.appendChild(linha("Mostrar guias (o espaço do texto fica em verde)", bolinha(C.guias, (on) => { C.guias = on; agendarPreviaC(); })));
+    g4.appendChild(linha("Arquivo leve, em 1080p (em sequência 4K o Premiere amplia)", bolinha(!!C.leve, (on) => { C.leve = on; salvarC(); })));
   }
 
   function subirAoTopo() { // para a pessoa ver a barra de carregamento e as mensagens
@@ -4386,7 +4415,7 @@ $("carregando").addEventListener("click", () => { if (!CARREGANDO.ativo) $("carr
       const arq = await fs.getFileForOpening({ types: ["png", "jpg", "jpeg", "webp", "bmp"] });
       if (!arq) return;
       C.imagem = arq.nativePath; C.nomeImg = String(arq.nativePath).split(/[\\/]/).pop();
-      desenharC(); agendarPreviaC();
+      irC(3);
     } catch (e) { msgC("Não consegui abrir o seletor de imagens: " + (e && e.message ? e.message : e), true); }
   }
 
@@ -4404,10 +4433,13 @@ $("carregando").addEventListener("click", () => { if (!CARREGANDO.ativo) $("carr
   }
   async function lerInOutC(avisar) {
     const r = await seqEInOut();
-    C.ioLido = { nome: r.seq.name || "", pin: r.ini || 0, pout: r.fim || 0 };
+    try { // a prévia segue o formato da sequência
+      const t = await r.seq.getFrameSize(), f = t.height > t.width ? "v" : "h";
+      if (t.width > 0 && f !== C.formatoSeq) C.formato = C.formatoSeq = f;
+    } catch (e) { /* fica o formato escolhido */ }
     if (!(r.fim > r.ini + 0.3)) {
       C.io = null;
-      if (avisar) msgC("Marque o trecho na timeline: cursor no começo e tecla I, cursor no fim e tecla O. Depois clique em Ler o trecho marcado.", true);
+      if (avisar) msgC("Não achei nada marcado em \"" + (r.seq.name || "sequência aberta") + "\". " + COMO_MARCAR + " Depois clique de novo.", true);
       return null;
     }
     C.io = { ini: r.ini, fim: r.fim };
@@ -4437,7 +4469,7 @@ $("carregando").addEventListener("click", () => { if (!CARREGANDO.ativo) $("carr
       else for (let i = 0; i < nA && !clipes.length; i++) { clipes = await clipesDe(i); ia = i; }
       if (!clipes.length) { msgC("Não achei áudio de fala nesse trecho. Confira a trilha de áudio da fala (aba Legendas > Dicionário e mais opções).", true); return; }
       clipes.sort((x, y) => x.a - y.a);
-      const partes = [], tempos = [];
+      const partes = [], fala = [];
       let k = 0;
       for (const c of clipes) {
         k++;
@@ -4451,15 +4483,15 @@ $("carregando").addEventListener("click", () => { if (!CARREGANDO.ativo) $("carr
         const rr = await chamar("/texto_trecho", { path: arquivo, inicio: noClipe + (a - c.a), fim: noClipe + (b - c.a),
           model: "small", device: "cpu", language: "pt" });
         if (rr.texto) partes.push(rr.texto);
-        for (const w of (rr.palavras || [])) tempos.push(Math.max(0, c.a + (w.s - noClipe) - ini));
+        for (const w of (rr.palavras || [])) for (const p of String(w.w).split(/\s+/).filter(Boolean)) fala.push({ w: p, s: c.a + (w.s - noClipe), e: c.a + (w.e - noClipe) });
       }
       const texto = partes.join(" ").replace(/\s+/g, " ").trim();
       if (!texto) { msgC("Não encontrei fala nesse trecho.", true); return; }
       C.textos[0].texto = texto;
-      C.tempos = tempos.sort((x, y) => x - y);
+      C.fala = fala; C.falaIni = ini;
       C.pag.ativo = true;
       desenharC(); agendarPreviaC();
-      msgC("Escrevi o que foi dito (trilha A" + (ia + 1) + ") e deixei o texto entrando por partes, no ritmo da fala. Confira e corrija o texto abaixo, se precisar.");
+      msgC("Escrevi o que foi dito (trilha A" + (ia + 1) + "). Confira o texto e apague o que não faz parte da leitura.");
     } catch (e) { msgC("Não consegui ler a fala: " + (e && e.message ? e.message : e), true); }
   }
 
@@ -4541,17 +4573,16 @@ $("carregando").addEventListener("click", () => { if (!CARREGANDO.ativo) $("carr
       if (criouTrilha && nV2 <= nV) throw new Error("o Premiere não criou a nova trilha de vídeo. Adicione uma trilha de vídeo vazia (botão direito no nome das trilhas > Adicionar trilha) e tente de novo");
       let orgC = "";
       try { orgC = await organizarCriativos(ppro, projeto); } catch (e) { /* opcional */ }
+      C.criado = true; desenharC();
       mostrar((criouTrilha ? "Não havia trilha livre, então criei a V" + (iv + 1) + ". " : "") + (trocados ? "Troquei o criativo antigo pelo novo. " : "") + "Pronto! Criativo de " + dur.toFixed(1).replace(".", ",") + " s na trilha V" + (iv + 1) + " a partir de " + fmtT(ini) + infoCr + ". É um clipe normal: arraste para mover ou puxe a ponta para mudar a duração. (Ctrl+Z desfaz.)" + orgC);
     } catch (e) { const m = "Não consegui criar o criativo (etapa: " + etapa + "): " + (e && e.message ? e.message : e); mostrar(m, true); }
   }
-  $("btnCriarCriativo").addEventListener("click", () => { if (C) semPressa(criarCriativoC); });
 
   async function abrirCriativos() {
     MODO_CRIATIVO = true;
     if (!C) C = carregarC();
     if (!fontes.length) { try { fontes = (await (await falar(SERVICO + "/estilos/fontes")).json()).fontes || []; } catch (e) { fontes = []; } }
-    desenharCInterno(); agendarPreviaC();
-    subirAoTopo(); // aba nova sempre começa no topo
+    irC(C.passo);
   }
   Array.from(document.querySelectorAll("#abas .pill")).forEach((b) => b.addEventListener("click", () => {
     if (b.id === "abaCriativos") abrirCriativos(); else MODO_CRIATIVO = false;
