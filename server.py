@@ -70,7 +70,7 @@ def parar_tudo():
 
 HOST = "127.0.0.1"
 PORT = 8765
-VERSAO = "2.3.0"
+VERSAO = "2.3.1"
 URL_ATUALIZACAO = "https://raw.githubusercontent.com/podcastpro-edition/podcast-pro/main/"
 
 RE_START = re.compile(r"silence_start:\s*(-?[\d.]+)")
@@ -1164,6 +1164,39 @@ def deslocamentos(ref, outros, duracao=600, maximo=30.0):
         resultado.append((float(lags[i] / 400.0), conf))
     return resultado
 
+
+
+def sincronia_segura(ref, outros, canal=None, bloco=60, blocos=8):
+    """Em que segundo de cada arquivo de 'outros' começa o áudio 'ref', sem limite de distância.
+    Cada bloco de 'ref' é procurado no arquivo inteiro; só vale se pelo menos 3 concordarem.
+    Devolve [(segundos ou None, quantos blocos concordaram)]."""
+    import numpy as np
+
+    def variacao(caminho, canal=None):  # variação do volume a cada 1 ms: não depende do nível do microfone
+        x = np.abs(ler_canal(caminho, canal, 8000))
+        x = x[: len(x) // 8 * 8].reshape(-1, 8).mean(axis=1)
+        x = np.diff(np.log(x + x.mean() * 0.01 + 1e-9))
+        return (x - x.mean()).astype(np.float32)
+
+    a = variacao(ref, canal)  # canal da voz: misturar canais mudos e outros microfones confunde
+    n = min(bloco * 1000, len(a))
+    pontos = sorted({int(p) for p in np.linspace(0, len(a) - n, blocos)})
+    saida = []
+    for caminho in outros:
+        b = variacao(caminho)
+        tam = 1
+        while tam < len(b) + n:
+            tam *= 2
+        fb = np.fft.rfft(b, tam)
+        achados = []
+        for p in pontos:
+            corr = np.fft.irfft(fb * np.conj(np.fft.rfft(a[p:p + n], tam)), tam)
+            k = int(np.argmax(corr))
+            achados.append(((k if k <= len(b) else k - tam) - p) / 1000.0)
+        grupo = max(([x for x in achados if abs(x - c) <= 0.06] for c in achados), key=len)
+        ok = len(grupo) >= min(3, len(pontos))
+        saida.append((float(np.median(grupo)) if ok else None, len(grupo)))
+    return saida
 
 
 def sincronia_fina(ref, outro, grosso, pad=2.0, duracao=90.0, pontos=(0.2, 0.5, 0.8)):
@@ -5139,6 +5172,10 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/buscar":
                 return self._responder(buscar_trechos(
                     caminho, corpo.get("consulta", ""), corpo.get("contexto", "medio")))
+
+            if self.path == "/sincronia_segura":
+                return self._responder({"resultados": [{"inicio": v, "blocos": n}
+                                                       for v, n in sincronia_segura(caminho, corpo.get("outros", []), corpo.get("canal"))]})
 
             if self.path == "/sync":
                 outros = corpo.get("outros", [])

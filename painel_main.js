@@ -1520,6 +1520,84 @@ $("btnMudarCortes").addEventListener("click", async () => {
   } catch (e) { mostrar("Abra a sequência original na timeline e monte de novo.", true); }
 });
 
+// Confere pelo som se as câmeras e o gravador estão alinhados na sequência aberta. Se não estiverem,
+// alinha numa CÓPIA e a deixa aberta. Devolve {texto, seq}: seq = a cópia alinhada, ou null se não mexeu.
+async function acertarSincronia(ppro, projeto, origem, wav, caminhos) {
+  const sec = async (f) => { const t = await f(); return t && t.seconds !== undefined ? t.seconds : Number(t); };
+  const chave = (c) => String(c || "").toLowerCase().replace(/\\/g, "/");
+  const cams = Array.from(new Set(caminhos.map(chave))).filter((c) => c !== chave(wav));
+  if (!cams.length) return { texto: "", seq: null };
+  const outros = cams.map((c) => caminhos.find((x) => chave(x) === c));
+  const r = await chamar("/sincronia_segura", { path: wav, outros, canal: PODCAST.pessoas[0].canal });
+  const falhou = r.resultados.findIndex((x) => x.inicio === null);
+  if (falhou >= 0) return { texto: "Não consegui conferir a sincronia de " + outros[falhou].split(/[\\/]/).pop() + " pelo som: usei a que já está na sua sequência.", seq: null };
+
+  let fps = 30;
+  try { const tb = Number(await origem.getTimebase()); if (tb > 1e6) fps = 254016000000 / tb; } catch (e) { /* usa 30 */ }
+  const quadro = 1 / fps, q = (t) => Math.round(t * fps) / fps;
+  const ler = async (seq) => { // todos os clipes, com o instante em que o arquivo começaria na timeline (zero)
+    const l = [];
+    for (const [nt, pega] of [[await seq.getVideoTrackCount(), (i) => seq.getVideoTrack(i)], [await seq.getAudioTrackCount(), (i) => seq.getAudioTrack(i)]]) {
+      for (let i = 0; i < nt; i++) {
+        const its = (await (await pega(i)).getTrackItems(1, false)).filter(Boolean);
+        for (const it of its) {
+          let arq = "";
+          try { arq = chave(await (await ppro.ClipProjectItem.cast(await it.getProjectItem())).getMediaFilePath()); } catch (e) { /* título, ajuste */ }
+          const ini = await sec(() => it.getStartTime()), entrada = await sec(() => it.getInPoint());
+          l.push({ it, arq, ini, entrada, zero: ini - entrada, sozinho: its.length === 1 });
+        }
+      }
+    }
+    return l;
+  };
+  const itens = await ler(origem);
+  // onde cada arquivo deveria começar: a primeira câmera fica onde está
+  const alvo = {};
+  const base = itens.find((x) => x.arq === cams[0]);
+  if (!base) return { texto: "", seq: null };
+  const zeroWav = base.zero + r.resultados[0].inicio;
+  alvo[chave(wav)] = zeroWav;
+  cams.forEach((c, i) => { alvo[c] = zeroWav - r.resultados[i].inicio; });
+  const maior = Math.max(...itens.filter((x) => alvo[x.arq] !== undefined).map((x) => Math.abs(x.zero - alvo[x.arq])));
+  if (maior < 0.08) return { texto: "As câmeras e o áudio já estavam sincronizados.", seq: null };
+  if (itens.some((x) => alvo[x.arq] === undefined || !x.sozinho)) {
+    return { texto: "Atenção: o som mostra uma diferença de " + maior.toFixed(2) + " s entre as câmeras e o áudio, e a sequência já está editada. Não mexi na sincronia: confira antes de usar.", seq: null };
+  }
+  const menor = Math.min(...itens.map((x) => alvo[x.arq] + x.entrada));
+  if (menor < 0) for (const k of Object.keys(alvo)) alvo[k] -= menor;
+
+  mostrar("O áudio e as câmeras estavam fora de sincronia. Acertando numa cópia...\n(não mexa no Premiere)");
+  const antes = new Set((await projeto.getSequences()).map((s) => String(s.guid)));
+  const nome = origem.name + " - sincronizada";
+  await executar(projeto, "Sincronia: copiar sequência", () => origem.createCloneAction());
+  let copia = null;
+  for (let i = 0; i < 20 && !copia; i++) { await dormir(300); copia = (await projeto.getSequences()).find((s) => !antes.has(String(s.guid))) || null; }
+  if (!copia) throw new Error("a cópia da sequência não apareceu");
+  const guid = String(copia.guid);
+  const atual = async () => (await projeto.getSequences()).find((s) => String(s.guid) === guid);
+  try {
+    await dormir(1500);
+    for (let n = 0; n < itens.length; n++) { // relê a cada passo: mover o vídeo pode levar junto o áudio dele
+      const x = (await ler(await atual())).find((y) => Math.abs(y.ini - q(alvo[y.arq] + y.entrada)) > quadro / 2);
+      if (!x) break;
+      const d = ppro.TickTime.createWithSeconds(q(alvo[x.arq] + x.entrada) - x.ini);
+      await executar(projeto, "Sincronia: alinhar", () => x.it.createMoveAction(d));
+    }
+    const fim = await ler(await atual());
+    if (fim.length !== itens.length || fim.some((y) => Math.abs(y.ini - q(alvo[y.arq] + y.entrada)) > quadro)) throw new Error("os clipes não ficaram no lugar certo");
+    const pi = await (await atual()).getProjectItem();
+    await executar(projeto, "Sincronia: nome", () => pi.createSetNameAction(nome));
+    await projeto.openSequence(await atual());
+    await projeto.setActiveSequence(await atual());
+    await dormir(500);
+    if (String((await projeto.getActiveSequence()).guid) !== guid) throw new Error("a cópia sincronizada não abriu");
+  } catch (e) {
+    try { await projeto.deleteSequence(await atual()); } catch (x) { /* sobra uma cópia; a original não foi mexida */ }
+    throw e;
+  }
+  return { texto: "O áudio e as câmeras estavam fora de sincronia (até " + maior.toFixed(1) + " s). Acertei na cópia \"" + nome + "\"; a sua original não mudou.", seq: await atual() };
+}
+
 // Botão "Montar podcast completo": 1) sincroniza, 2) corta as câmeras, 3) oferece refinar.
 async function fluxoPodcastCompleto() {
   let etapa = "começando";
@@ -1570,11 +1648,16 @@ async function fluxoPodcastCompleto() {
     const naSequencia = ($("pOnde") && $("pOnde").value) !== "brutos";
     const caminhos = [];
     for (const v of cams) caminhos.push(await caminhoDaTrilha(ppro, origem, "V", parseInt(v.slice(1), 10) - 1));
-    // na sequência aberta a sincronia é a que o usuário já fez: não mede nem mexe
+    let acerto = { texto: "", seq: null };
+    if (naSequencia) {
+      etapa = "acertar a sincronia";
+      acerto = await acertarSincronia(ppro, projeto, origem, wav, caminhos);
+      if (acerto.seq) ORIGEM_POD = String(acerto.seq.guid); // mudar os cortes volta para a já sincronizada
+    }
     const sync = naSequencia ? { resultados: cams.map(() => ({ deslocamento: 0 })) } : await chamar("/sync", { path: wav, outros: caminhos });
     const desvios = sync.resultados.map((r) => Math.abs(r.deslocamento));
     const jaSincronizado = desvios.every((d) => d < 0.05);
-    const resumoSync = naSequencia ? "Usei a sincronia que já está na sua sequência."
+    const resumoSync = naSequencia ? acerto.texto
       : jaSincronizado
       ? "Os materiais já estavam sincronizados; fui direto para os cortes."
       : "Acertei a sincronia das câmeras na sequência nova.";
@@ -1582,10 +1665,10 @@ async function fluxoPodcastCompleto() {
     // PASSO 2: cortes automáticos de câmera (já considera a sincronia)
     etapa = "cortar as câmeras";
     mostrar(resumoSync + "\nPasso 2 de 2: cortando as câmeras automaticamente...");
-    const ok = naSequencia ? await montarNaSequencia() : await montarPodcast(Infinity);
+    const ok = naSequencia ? await montarNaSequencia({ sincronizada: !!acerto.seq }) : await montarPodcast(Infinity);
     if (!ok) return;
 
-    mostrarFim(naSequencia ? "A sequência nova já está aberta na timeline." : resumoSync + " A sequência nova está no painel Projeto: dê dois cliques nela para abrir.");
+    mostrarFim(naSequencia ? ("A sequência nova já está aberta na timeline. " + acerto.texto).trim() : resumoSync + " A sequência nova está no painel Projeto: dê dois cliques nela para abrir.");
   } catch (e) {
     if (e === PARAR_FLUXO) mostrar(e.message); else mostrar("Erro ao " + etapa + ":\n" + (e && e.message ? e.message : e), true);
   } finally {
@@ -5183,16 +5266,50 @@ async function montarNaSequenciaInterno(opcoes = {}) {
       for (const it of its) {
         const s = await sec(() => it.getStartTime()), e = await sec(() => it.getEndTime());
         const meus = cortes.filter((t) => t > s + umQuadro && t < e - umQuadro);
-        if (meus.length) lista.push({ s, e, n: meus.length, meus });
+        lista.push({ s, e, n: meus.length, meus });
       }
+      lista.sort((x, y) => x.s - y.s);
       porTrilha[cam] = { tr, lista };
       for (const x of lista) totalCortes += x.n;
     }
+    // Ao mover um clipe, o Premiere o deixa no FIM da lista da trilha, sem reordenar. Lista fora de
+    // ordem = pedaços que existem mas não aparecem na timeline. Por isso tudo vai da esquerda para a
+    // direita, e os clipes seguintes a um corte também passam pelo fim da lista (reanexar).
+    const acharLongeEm = async (cam) => { const tr = await trilhaCopia(cam); for (const it of (await tr.getTrackItems(1, false)).filter(Boolean)) { const a = await sec(() => it.getStartTime()); if (a > fimSeq + 1) return { it, a }; } return null; };
+    const contarAudios = async () => { const sq = await seqCopia(); let n = 0; const nt = await sq.getAudioTrackCount(); for (let i = 0; i < nt; i++) n += (await (await sq.getAudioTrack(i)).getTrackItems(1, false)).filter(Boolean).length; return n; };
+    const audiosAntes = await contarAudios();
+    const reanexar = async (cam, x) => {
+      const meio = (x.s + x.e) / 2;
+      const achar = async () => { const tr = await trilhaCopia(cam); for (const it of (await tr.getTrackItems(1, false)).filter(Boolean)) { const a = await sec(() => it.getStartTime()), b = await sec(() => it.getEndTime()); if (a <= meio && b > meio) return { it, a }; } return null; };
+      const x0 = await achar();
+      if (!x0) return;
+      const sq = await seqCopia();
+      const ed = await ppro.SequenceEditor.getEditor(sq);
+      const tLonge = await tick(q(fimSeq + 60 - x0.a));
+      fazer("Podcast: duplicar clipe", () => [ed.createCloneTrackItemAction(x0.it, tLonge, 0, 0, true, false)]);
+      await dormir(120);
+      if (!(await acharLongeEm(cam))) throw new Error("a cópia do clipe não apareceu");
+      const x1 = await achar();
+      const sel = await sq.createEmptySelection();
+      await sel.addItem(x1.it, true);
+      fazer("Podcast: tirar o clipe repetido", () => [ed.createRemoveItemsAction(sel, false, ppro.Constants.MediaType.VIDEO)]);
+      await dormir(120);
+      if (await achar()) throw new Error("o clipe repetido não saiu");
+      const c = await acharLongeEm(cam);
+      const tDesl = ppro.TickTime.createWithSeconds(q(x0.a) - q(c.a));
+      fazer("Podcast: encaixar clipe", () => [c.it.createMoveAction(tDesl)]);
+      await dormir(80);
+    };
     for (const cam of camerasOrdem) {
       const { lista } = porTrilha[cam];
+      let jaCortou = false;
       for (const x of lista) {
-        // do fim para o começo: o original vai ficando com o pedaço da esquerda
-        const ts = x.meus.slice().sort((a, b) => b - a);
+        if (jaCortou) {
+          etapa = "manter em ordem os clipes de " + cam + " (" + fmt(x.s) + ")";
+          await reanexar(cam, x);
+        }
+        if (x.n) jaCortou = true;
+        const ts = x.meus.slice().sort((a, b) => a - b);
         for (const T of ts) {
           feitos++;
           etapa = "cortar " + cam + " em " + fmt(T);
@@ -5200,7 +5317,7 @@ async function montarNaSequenciaInterno(opcoes = {}) {
           // o Premiere invalida a referência de um clipe depois que ele muda: busca de novo a cada passo
           // o Premiere às vezes devolve um item nulo logo depois de uma edição: ignora
           const acharX = async () => { const tr = await trilhaCopia(cam); for (const it of (await tr.getTrackItems(1, false)).filter(Boolean)) { const a = await sec(() => it.getStartTime()), b = await sec(() => it.getEndTime()); if (a <= T - umQuadro / 2 && b >= T + umQuadro / 2 && a < fimSeq) return { it, a }; } return null; };
-          const acharLonge = async () => { const tr = await trilhaCopia(cam); for (const it of (await tr.getTrackItems(1, false)).filter(Boolean)) { const a = await sec(() => it.getStartTime()); if (a > fimSeq + 1) return { it, a }; } return null; };
+          const acharLonge = () => acharLongeEm(cam);
           etapa = "cortar " + cam + " em " + fmt(T) + " (achar o clipe)";
           const x0 = await acharX();
           if (!x0) { avisos.push(cam + ": não achei o clipe em " + fmt(T)); continue; }
@@ -5233,6 +5350,14 @@ async function montarNaSequenciaInterno(opcoes = {}) {
       }
     }
 
+    etapa = "conferir a cópia";
+    if (await contarAudios() < audiosAntes) throw new Error("um áudio da câmera saiu junto com o vídeo");
+    for (const cam of camerasOrdem) {
+      let ant = -1, fora = 0;
+      for (const it of (await (await trilhaCopia(cam)).getTrackItems(1, false)).filter(Boolean)) { const a = await sec(() => it.getStartTime()); if (a < ant) fora++; ant = a; }
+      if (fora) avisos.push(cam + ": os pedaços ficaram fora de ordem e podem não aparecer na timeline");
+    }
+
     // ---- liga a câmera escolhida em cada pedaço e desliga as outras (só dentro do trecho)
     etapa = "ligar e desligar as câmeras";
     mostrar("Escolhendo a câmera de cada pedaço...");
@@ -5256,7 +5381,7 @@ async function montarNaSequenciaInterno(opcoes = {}) {
 
     let buracos = "";
     nova = await seqCopia();
-    try { const rb = await corrigirBuracosSeq(ppro, projeto, nova, { a: A0, b: B0 }); buracos = "\nBuracos de câmera: " + (rb.n ? rb.texto : "nenhum"); } catch (e) { avisos.push("não consegui conferir os trechos pretos: " + (e && e.message ? e.message : e)); }
+    try { const rb = await corrigirBuracosSeq(ppro, projeto, nova, opcoes.sincronizada ? { a: Math.max(A0, segs[0][0]), b: Math.min(B0, segs[segs.length - 1][1]) } : { a: A0, b: B0 }); buracos = "\nBuracos de câmera: " + (rb.n ? rb.texto : "nenhum"); } catch (e) { avisos.push("não consegui conferir os trechos pretos: " + (e && e.message ? e.message : e)); }
     // renomeia só no fim (renomear invalida as referências à sequência) e abre a cópia pronta
     try { const pi = await nova.getProjectItem(); projeto.lockedAccess(() => { projeto.executeTransaction((c) => { c.addAction(pi.createSetNameAction(nomeNovo)); }, "Podcast: nome"); }); } catch (e) { avisos.push("não consegui renomear a cópia"); }
     await dormir(300);

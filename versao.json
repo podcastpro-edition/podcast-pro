@@ -1,10 +1,10 @@
 {
-  "versao": "2.3.0",
-  "notas": "Podcast: o plugin encontra as pessoas nas cameras e mostra os rostos juntos. Arraste ou clique para dizer quem apresenta e quem participa, e tire quem nao e do podcast. Camera sem ninguem fica de fora sozinha. Na primeira vez ele baixa um modelo de 39 MB, so uma vez; os rostos nao saem do computador.",
+  "versao": "2.3.1",
+  "notas": "Podcast: se as cameras e o gravador estiverem fora de sincronia, o plugin acerta pelo som numa copia antes de cortar. Corrigido o erro em que os cortes eram feitos mas o video nao aparecia na timeline.",
   "arquivos": {
-    "server.py": "fb65cad6c3ff46154101656ca5cb0c4bcca31f1362e32994d69738ef7c2039bb",
+    "server.py": "c40cff68c511629cc258a3309f8281ff363ba3696ff82dbd3df5a1a503b2bc48",
     "painel_index.html": "748d5d45d597f5d20c8ad05f44d73014549adf6c7799dbb40494ddf16ad9d946",
-    "painel_main.js": "8034cfd0e0d4aac1299eeabdb7fca0cb50c9c3a9b4cf30b87e51db40b51fc72d",
+    "painel_main.js": "c68403c39e9e216a848c8366ace73b704b03e6fe88b07c3bec5d7c714e3a7648",
     "img_Bold.png": "11b25dacea1e3b4b7f59249029620f8249af0d13a1d5d55e41e98ebeac134f98",
     "img_Classic.png": "0727478911993ee3d965a8f79d8c41c32ae054118a160adeac55e9e596c1b753",
     "img_Film.png": "c95c7ccc59a1baf6d3f21112a9ddd1ad0cf3184be6c012e7f8c0a5aa74faea85",
